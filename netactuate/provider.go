@@ -2,6 +2,8 @@ package netactuate
 
 import (
 	"context"
+	"os"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
@@ -31,10 +33,20 @@ func Provider() *schema.Provider {
 				Optional:    true,
 				Description: "Base URL for the vAPI3 endpoint. Defaults to https://vapi3.netactuate.com",
 			},
+			"use_header": {
+				Type:        schema.TypeBool,
+				Optional:    true,
+				Description: "Send the API key in the X-API-Key header instead of the key query parameter",
+			},
+			"federation": federationSchema(),
 		},
 		ResourcesMap: map[string]*schema.Resource{
 			"netactuate_server":                              resourceServer(),
 			"netactuate_sshkey":                              resourceSshKey(),
+			"netactuate_iam_federated_identity":              resourceIAMFederatedIdentity(),
+			"netactuate_iam_role":                            resourceIAMRole(),
+			"netactuate_iam_role_assignment":                 resourceIAMRoleAssignment(),
+			"netactuate_iam_grant":                           resourceIAMGrant(),
 			"netactuate_bgp_group":                           resourceBGPGroup(),
 			"netactuate_bgp_group_firewall_set":              resourceBGPGroupFirewallSet(),
 			"netactuate_bgp_prefix_purchase":                 resourceBGPPrefixPurchase(),
@@ -80,6 +92,10 @@ func Provider() *schema.Provider {
 			"netactuate_router_vrf_interface_wireguard_peer": resourceRouterVRFInterfaceWireguardPeer(),
 			"netactuate_router_vrf_bgp":                      resourceRouterVRFBGP(),
 			"netactuate_router_vrf_bgp_neighbor":             resourceRouterVRFBGPNeighbor(),
+			"netactuate_router_vrf_ospf":                     resourceRouterVRFOSPF(),
+			"netactuate_router_vrf_firewall_ruleset":         resourceRouterVRFFirewallRuleset(),
+			"netactuate_router_vrf_firewall_binding":         resourceRouterVRFFirewallBinding(),
+			"netactuate_router_vrf_vrrp_group":               resourceRouterVRFVRRPGroup(),
 			"netactuate_router_vrf_snat_rule":                resourceRouterVRFSNATRule(),
 			"netactuate_router_vrf_dnat_rule":                resourceRouterVRFDNATRule(),
 			"netactuate_router_vrf_tunnel":                   resourceRouterVRFTunnel(),
@@ -87,6 +103,7 @@ func Provider() *schema.Provider {
 			"netactuate_router_prefix_list":                  resourceRouterPrefixList(),
 			"netactuate_router_ipsec":                        resourceRouterIPSec(),
 			"netactuate_router_vrf_ipsec_peer":               resourceRouterVRFIPSecPeer(),
+			"netactuate_router_vrf_vlan_attachment":          resourceRouterVRFVLANAttachment(),
 			"netactuate_router_routing_view":                 resourceRouterRoutingView(),
 			"netactuate_magic_mesh":                          resourceMagicMesh(),
 			"netactuate_magic_mesh_router":                   resourceMagicMeshRouter(),
@@ -105,6 +122,7 @@ func Provider() *schema.Provider {
 			"netactuate_dns_zone":                            resourceDNSZone(),
 			"netactuate_dns_record":                          resourceDNSRecord(),
 			"netactuate_access_control_subnet":               resourceAccessControlSubnet(),
+			"netactuate_api_acl":                             resourceAPIACL(),
 			"netactuate_tag":                                 resourceTag(),
 			"netactuate_tag_assignment":                      resourceTagAssignment(),
 			"netactuate_usage_contract":                      resourceUsageContract(),
@@ -120,6 +138,9 @@ func Provider() *schema.Provider {
 			"netactuate_servers":                                dataSourceServers(),
 			"netactuate_sshkey":                                 dataSourceSshKey(),
 			"netactuate_sshkeys":                                dataSourceSshKeys(),
+			"netactuate_iam_roles":                              dataSourceIAMRoles(),
+			"netactuate_iam_team_members":                       dataSourceIAMTeamMembers(),
+			"netactuate_iam_permission_catalog":                 dataSourceIAMPermissionCatalog(),
 			"netactuate_api_acls":                               dataSourceAPIACLs(),
 			"netactuate_bgp_groups":                             dataSourceBGPGroups(),
 			"netactuate_bgp_asn":                                dataSourceBGPASN(),
@@ -144,7 +165,41 @@ func Provider() *schema.Provider {
 			"netactuate_cloud_routing_router_vrf_bgp_neighbors": dataSourceCloudRoutingRouterVRFBGPNeighbors(),
 			"netactuate_cloud_routing_router_vrf_interfaces":    dataSourceCloudRoutingRouterVRFInterfaces(),
 			"netactuate_cloud_routing_router_vrf_tunnels":       dataSourceCloudRoutingRouterVRFTunnels(),
+
+			"netactuate_cloud_routing_router_vrf_ipsec_peers":               dataSourceCloudRoutingRouterVRFIPSecPeers(),
+			"netactuate_cloud_routing_router_vrf_static_routes":             dataSourceCloudRoutingRouterVRFStaticRoutes(),
+			"netactuate_cloud_routing_router_vrf_interface_wireguard_peers": dataSourceCloudRoutingRouterVRFInterfaceWireguardPeers(),
+			"netactuate_cloud_routing_router_vrf_firewall_rulesets":         dataSourceCloudRoutingRouterVRFFirewallRulesets(),
+			"netactuate_cloud_routing_router_vrf_firewall_bindings":         dataSourceCloudRoutingRouterVRFFirewallBindings(),
+			"netactuate_cloud_routing_router_ipsec":                         dataSourceCloudRoutingRouterIPSec(),
+			"netactuate_cloud_routing_router_vrf_snat_rules":                dataSourceCloudRoutingRouterVRFSNATRules(),
+			"netactuate_cloud_routing_router_vrf_dnat_rules":                dataSourceCloudRoutingRouterVRFDNATRules(),
+			"netactuate_cloud_routing_router_vrf_vrrp_groups":               dataSourceCloudRoutingRouterVRFVRRPGroups(),
+			"netactuate_cloud_routing_router_vrf_vlan_attachments":          dataSourceCloudRoutingRouterVRFVLANAttachments(),
+			"netactuate_cloud_routing_router_prefix_lists":                  dataSourceCloudRoutingRouterPrefixLists(),
+			"netactuate_cloud_routing_router_vrf_bgp":                       dataSourceCloudRoutingRouterVRFBGP(),
+			"netactuate_cloud_routing_router_vrf_ospf":                      dataSourceCloudRoutingRouterVRFOSPF(),
+			"netactuate_cloud_routing_router_ntp":                           dataSourceCloudRoutingRouterNTP(),
+			"netactuate_cloud_routing_router_vrf_dhcp":                      dataSourceCloudRoutingRouterVRFDHCP(),
+
+			"netactuate_cloud_routing_router_vrf_link_delete_impact": dataSourceCloudRoutingRouterVRFLinkDeleteImpact(),
+			"netactuate_cloud_routing_router_delete_impact":          dataSourceCloudRoutingRouterDeleteImpact(),
+			"netactuate_cloud_routing_router_vrf_show":               dataSourceCloudRoutingRouterVRFShow(),
+
 			"netactuate_cloud_routing_router_routing_overview":  dataSourceCloudRoutingRouterRoutingOverview(),
+			"netactuate_cloud_routing_router_config_versions":   dataSourceCloudRoutingRouterConfigVersions(),
+			"netactuate_cloud_routing_router_config_version":    dataSourceCloudRoutingRouterConfigVersion(),
+			"netactuate_cloud_routing_constants":                dataSourceCloudRoutingConstants(),
+			"netactuate_cloud_routing_router_summaries":         dataSourceCloudRoutingRouterSummaries(),
+			"netactuate_cloud_routing_router_events":            dataSourceCloudRoutingRouterEvents(),
+			"netactuate_cloud_routing_router_meshes":            dataSourceCloudRoutingRouterMeshes(),
+			"netactuate_cloud_routing_router_mesh_impact":       dataSourceCloudRoutingRouterMeshImpact(),
+			"netactuate_cloud_routing_router_peer_candidates":   dataSourceCloudRoutingRouterPeerCandidates(),
+			"netactuate_cloud_routing_router_attachable_vlans":  dataSourceCloudRoutingRouterAttachableVLANs(),
+			"netactuate_cloud_routing_router_routing_legs":      dataSourceCloudRoutingRouterRoutingLegs(),
+			"netactuate_cloud_routing_router_routing_live":      dataSourceCloudRoutingRouterRoutingLive(),
+			"netactuate_cloud_routing_router_firewall_counters": dataSourceCloudRoutingRouterFirewallCounters(),
+			"netactuate_cloud_routing_router_ipsec_peer_states": dataSourceCloudRoutingRouterIPSecPeerStates(),
 			"netactuate_locations":                              dataSourceLocations(),
 			"netactuate_plans":                                  dataSourcePlans(),
 			"netactuate_sizes":                                  dataSourceSizes(),
@@ -287,6 +342,10 @@ func providerConfigure(ctx context.Context, d *schema.ResourceData) (interface{}
 	apiUrl := d.Get("api_url").(string)
 	apiUrlV3 := d.Get("api_url_v3").(string)
 
+	if fed := readFederationConfig(d); fed != nil {
+		return federatedClients(ctx, fed, apiKey, apiKeyInConfig(d), apiUrl, apiUrlV3)
+	}
+
 	if apiKey == "" {
 		diags = append(diags, diag.Diagnostic{
 			Severity: diag.Error,
@@ -305,6 +364,67 @@ variable or 'api_key' property`,
 	}
 
 	v3Client := gona.NewV3Client(apiKey, apiUrlV3)
+
+	if d.Get("use_header").(bool) {
+		v2Client.SetKeyInHeader(true)
+		v3Client.SetKeyInHeader(true)
+	}
+
+	if locations, err := v2Client.GetLocations(); err == nil {
+		setCachedLocationCatalog(locations)
+	} else {
+		setCachedLocationCatalog(nil)
+	}
+
+	return &ProviderClients{
+		V2: v2Client,
+		V3: v3Client,
+	}, nil
+}
+
+// federatedClients builds clients that exchange a Google token for their API token.
+// apiKeyInConfig reports whether api_key is written in the provider block.
+func apiKeyInConfig(d *schema.ResourceData) bool {
+	raw := d.GetRawConfig()
+	if raw.IsNull() || !raw.IsKnown() {
+		return false
+	}
+	return !raw.GetAttr("api_key").IsNull()
+}
+
+func federatedClients(ctx context.Context, fed *federationConfig, apiKey string, keyInConfig bool, apiUrl, apiUrlV3 string) (interface{}, diag.Diagnostics) {
+	if apiKey != "" {
+		source := "the api_key property"
+		if !keyInConfig && os.Getenv("NETACTUATE_API_KEY") != "" {
+			source = "NETACTUATE_API_KEY"
+		}
+		return nil, diag.Errorf("federation (from %s) and an API key (from %s) are both set; use one of them", fed.source, source)
+	}
+	if fed.audience == "" && fed.tokenFile == "" && len(fed.tokenCommand) == 0 {
+		return nil, diag.Errorf("federation needs an audience for the GCE metadata server, or a token_file or token_command: set federation.audience or NETACTUATE_FEDERATION_AUDIENCE")
+	}
+
+	if apiUrl == "" {
+		apiUrl = gona.BaseEndpoint
+	}
+	v2Client := gona.NewClientCustom("", apiUrl)
+	v3Client := gona.NewV3Client("", apiUrlV3)
+
+	keySource := gona.NewFederationKeySource(v2Client, fed.subjectTokenFunc())
+	for _, c := range []interface {
+		SetKeySource(gona.KeySource)
+		SetKeyInHeader(bool)
+	}{v2Client, v3Client} {
+		c.SetKeySource(keySource)
+		c.SetKeyInHeader(true)
+	}
+
+	if _, err := keySource.Key(ctx, ""); err != nil {
+		if strings.Contains(err.Error(), "federation token exchange refused") {
+			return nil, diag.Errorf("federation: %s. The reason is in the federated identity's last_exchange, in the portal or on netactuate_iam_federated_identity", err)
+		}
+		return nil, diag.Errorf("federation: %s", err)
+	}
 
 	if locations, err := v2Client.GetLocations(); err == nil {
 		setCachedLocationCatalog(locations)

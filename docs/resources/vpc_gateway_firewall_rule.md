@@ -25,7 +25,7 @@ resource "netactuate_vpc_gateway_firewall_rule" "example" {
 
 ### Required
 
-- `direction` (String) Traffic direction (inbound or outbound)
+- `direction` (String) Traffic direction. Only inbound is supported.
 - `ip_version` (Number) IP version for this rule (4 or 6)
 - `vpc_id` (Number) The ID of the parent VPC
 

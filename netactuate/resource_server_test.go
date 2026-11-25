@@ -531,3 +531,35 @@ func BenchmarkHostnameRegex(b *testing.B) {
 		}
 	})
 }
+
+func serverDiffAttrs(plan string) map[string]string {
+	return map[string]string{
+		"hostname": "server.example.test", "plan": plan,
+		"location": "RDU", "location_id": "236",
+		"image": "Debian 12 x64 (20241016)", "image_id": "5794",
+		"ssh_key_id": "2001",
+	}
+}
+
+func serverDiffConfig(plan string) map[string]interface{} {
+	return map[string]interface{}{
+		"hostname": "server.example.test", "plan": plan,
+		"location": "RDU", "location_id": 236,
+		"image": "Debian 12 x64 (20241016)", "image_id": 5794,
+		"ssh_key_id": 2001,
+	}
+}
+
+func TestServerPlanCaseOnlyChangeHasNoDiff(t *testing.T) {
+	d := rebuildDiffWithRealRawConfig(t, serverDiffAttrs("VR1x1x25"), serverDiffConfig("vr1x1x25"))
+	if d.HasChange("plan") {
+		t.Fatal("a case-only plan change must not plan a scale")
+	}
+}
+
+func TestServerPlanRealChangeStillDiffs(t *testing.T) {
+	d := rebuildDiffWithRealRawConfig(t, serverDiffAttrs("VR1x1x25"), serverDiffConfig("VR2x1x25"))
+	if !d.HasChange("plan") {
+		t.Fatal("a real plan change must show in the plan")
+	}
+}

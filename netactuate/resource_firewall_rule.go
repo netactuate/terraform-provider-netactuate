@@ -27,6 +27,7 @@ func lockFirewallSet(setID int) func() {
 func resourceFirewallRule() *schema.Resource {
 	return &schema.Resource{
 		CreateContext: resourceFirewallRuleCreate,
+		CustomizeDiff: firewallRuleMatchCustomizeDiff,
 		ReadContext:   resourceFirewallRuleRead,
 		UpdateContext: resourceFirewallRuleUpdate,
 		DeleteContext: resourceFirewallRuleDelete,
@@ -66,8 +67,8 @@ func resourceFirewallRule() *schema.Resource {
 			"protocol": {
 				Type:             schema.TypeString,
 				Optional:         true,
-				ValidateDiagFunc: validation.ToDiagFunc(validation.StringInSlice([]string{"tcp", "udp", "icmp"}, false)),
-				Description:      "Protocol to match (tcp, udp, or icmp)",
+				ValidateDiagFunc: validation.ToDiagFunc(validateFirewallProtocol),
+				Description:      "Protocol to match: tcp, udp, sctp, icmp, or a protocol number from 1 to 255, such as 47 for GRE. Ports are matched only for tcp, udp and sctp.",
 			},
 			"icmp_type": {
 				Type:             schema.TypeString,
@@ -550,6 +551,9 @@ func resourceFirewallRuleImport(ctx context.Context, d *schema.ResourceData, m i
 	if err := d.Set("firewall_set_id", setID); err != nil {
 		return nil, err
 	}
+	if err := d.Set("sync_after_publish", true); err != nil {
+		return nil, err
+	}
 
 	return []*schema.ResourceData{d}, nil
 }
@@ -568,4 +572,39 @@ func parseFirewallSetRuleID(id string) (int, int, error) {
 		return 0, 0, fmt.Errorf("invalid rule_id %q: %w", parts[1], err)
 	}
 	return setID, ruleID, nil
+}
+
+var firewallPortProtocols = map[string]bool{"tcp": true, "udp": true, "sctp": true}
+
+func validateFirewallProtocol(v interface{}, k string) ([]string, []error) {
+	s := v.(string)
+	switch s {
+	case "tcp", "udp", "sctp", "icmp":
+		return nil, nil
+	}
+	if n, err := strconv.Atoi(s); err == nil && n >= 1 && n <= 255 && strconv.Itoa(n) == s {
+		return nil, nil
+	}
+	return nil, []error{fmt.Errorf("%s: %q must be tcp, udp, sctp, icmp, or a protocol number from 1 to 255", k, s)}
+}
+
+var firewallProtocolNames = map[string]string{"1": "icmp", "6": "tcp", "17": "udp", "132": "sctp"}
+
+func firewallRuleMatchCustomizeDiff(ctx context.Context, d *schema.ResourceDiff, m interface{}) error {
+	protocol := d.Get("protocol").(string)
+	hint := ""
+	if name, ok := firewallProtocolNames[protocol]; ok {
+		hint = fmt.Sprintf(" (write %q instead of %q)", name, protocol)
+	}
+	if protocol != "" && !firewallPortProtocols[protocol] {
+		for _, k := range []string{"source_port_start", "source_port_end", "destination_port_start", "destination_port_end"} {
+			if _, ok := d.GetOk(k); ok {
+				return fmt.Errorf("%s is matched only when protocol is tcp, udp or sctp%s", k, hint)
+			}
+		}
+	}
+	if _, ok := d.GetOk("icmp_type"); ok && protocol != "icmp" {
+		return fmt.Errorf("icmp_type is matched only when protocol is icmp%s", hint)
+	}
+	return nil
 }

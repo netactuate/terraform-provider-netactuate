@@ -14,7 +14,7 @@ import (
 
 func resourceRouterStaticRoute() *schema.Resource {
 	return &schema.Resource{
-		Description:   "Beta. The cloud router family is in beta: behaviour and schema may change. Manages a static route in a cloud router VRF.",
+		Description:   "Beta. The cloud router family is in beta: behaviour and schema may change. Manages a static route in a cloud router VRF. A route whose `next_hop` is on a tunnel, IPsec peer or interface needs `depends_on` to that link, so Terraform deletes the route first.",
 		CreateContext: resourceRouterStaticRouteCreate,
 		ReadContext:   resourceRouterStaticRouteRead,
 		UpdateContext: resourceRouterStaticRouteUpdate,
@@ -150,8 +150,11 @@ func resourceRouterStaticRouteRead(ctx context.Context, d *schema.ResourceData, 
 
 	route, err := c.GetRouterStaticRoute(routerID, vrfID, routeID)
 	if err != nil {
-		d.SetId("")
-		return nil
+		if gona.IsV3NotFound(err) {
+			d.SetId("")
+			return nil
+		}
+		return diag.FromErr(err)
 	}
 
 	var diags diag.Diagnostics
@@ -169,14 +172,14 @@ func resourceRouterStaticRouteRead(ctx context.Context, d *schema.ResourceData, 
 	if route.Via.NextHop != "" {
 		setValue("next_hop", route.Via.NextHop, d, &diags)
 	}
-	if route.Via.InterfaceID != nil {
-		setValue("interface_id", *route.Via.InterfaceID, d, &diags)
+	if v := route.Via.ReadInterfaceID(); v != nil {
+		setValue("interface_id", *v, d, &diags)
 	}
-	if route.Via.TunnelID != nil {
-		setValue("tunnel_id", *route.Via.TunnelID, d, &diags)
+	if v := route.Via.ReadTunnelID(); v != nil {
+		setValue("tunnel_id", *v, d, &diags)
 	}
-	if route.Via.IPSecPeerID != nil {
-		setValue("ipsec_peer_id", *route.Via.IPSecPeerID, d, &diags)
+	if v := route.Via.ReadIPSecPeerID(); v != nil {
+		setValue("ipsec_peer_id", *v, d, &diags)
 	}
 	d.SetId(fmt.Sprintf("%d/%d/%d", routerID, vrfID, route.RouteID))
 

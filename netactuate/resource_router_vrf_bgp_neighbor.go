@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
+	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/customdiff"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
 	"github.com/netactuate/gona/gona"
@@ -23,7 +24,7 @@ func validateASN(v interface{}, k string) (warns []string, errs []error) {
 
 func resourceRouterVRFBGPNeighbor() *schema.Resource {
 	return &schema.Resource{
-		Description:   "Beta. The cloud router family is in beta: behaviour and schema may change. Manages a BGP neighbour in a cloud router VRF.",
+		Description:   "Beta. The cloud router family is in beta: behaviour and schema may change. Manages a BGP neighbour in a cloud router VRF. A neighbour reached over a tunnel, IPsec peer or interface needs `depends_on` to that link, so Terraform deletes the neighbour first.",
 		CreateContext: resourceRouterVRFBGPNeighborCreate,
 		ReadContext:   resourceRouterVRFBGPNeighborRead,
 		UpdateContext: resourceRouterVRFBGPNeighborUpdate,
@@ -101,6 +102,26 @@ func resourceRouterVRFBGPNeighbor() *schema.Resource {
 				Optional:     true,
 				ValidateFunc: validation.IntBetween(1, 255),
 				Description:  "The ebgp-multihop configuration for the neighbor.",
+			},
+			"timers_keepalive": {
+				Type:         schema.TypeInt,
+				Optional:     true,
+				Computed:     true,
+				ValidateFunc: validation.IntBetween(1, 3600),
+				Description:  "The keepalive timer in seconds (1-3600). Defaults to 60. When unset, Terraform keeps the neighbor's current timers.",
+			},
+			"timers_holdtime": {
+				Type:         schema.TypeInt,
+				Optional:     true,
+				Computed:     true,
+				ValidateFunc: validation.IntBetween(0, 7200),
+				Description:  "The hold timer in seconds: 0 disables it, otherwise at least three times `timers_keepalive`, up to 7200. Defaults to 180. When unset, Terraform keeps the neighbor's current timers.",
+			},
+			"bfd_enabled": {
+				Type:        schema.TypeBool,
+				Optional:    true,
+				Computed:    true,
+				Description: "Whether BFD is enabled for the neighbor. When unset, Terraform keeps the neighbor's current setting.",
 			},
 			"remote_asn": {
 				Type:         schema.TypeInt,
@@ -183,7 +204,87 @@ func resourceRouterVRFBGPNeighbor() *schema.Resource {
 		Importer: &schema.ResourceImporter{
 			StateContext: resourceRouterVRFBGPNeighborImport,
 		},
+		CustomizeDiff: customdiff.All(validateRouterVRFBGPNeighborAddressFamily, validateRouterVRFBGPNeighborTimers),
 	}
+}
+
+// Default BGP neighbor timers.
+const (
+	bgpNeighborDefaultKeepalive = 60
+	bgpNeighborDefaultHoldtime  = 180
+)
+
+// validateRouterVRFBGPNeighborAddressFamily requires at least one address family.
+func validateRouterVRFBGPNeighborAddressFamily(ctx context.Context, d *schema.ResourceDiff, m interface{}) error {
+	if !d.NewValueKnown("ipv4_enabled") || !d.NewValueKnown("ipv6_enabled") {
+		return nil
+	}
+	if !d.Get("ipv4_enabled").(bool) && !d.Get("ipv6_enabled").(bool) {
+		return fmt.Errorf("set ipv4_enabled or ipv6_enabled (or both) to true")
+	}
+	return nil
+}
+
+// validateRouterVRFBGPNeighborTimers checks that a nonzero holdtime is at least
+// three times the keepalive.
+func validateRouterVRFBGPNeighborTimers(ctx context.Context, d *schema.ResourceDiff, m interface{}) error {
+	keys := []string{"timers_keepalive", "timers_holdtime"}
+	configured := false
+	for _, k := range keys {
+		if inConfig(d, k) {
+			if !d.NewValueKnown(k) {
+				return nil
+			}
+			configured = true
+		}
+	}
+	if !configured {
+		return nil
+	}
+
+	keepalive, holdtime := bgpNeighborDefaultKeepalive, bgpNeighborDefaultHoldtime
+	if v := d.Get("timers_keepalive").(int); d.NewValueKnown("timers_keepalive") && v > 0 {
+		keepalive = v
+	}
+	if d.NewValueKnown("timers_holdtime") && (inConfig(d, "timers_holdtime") || d.Id() != "") {
+		holdtime = d.Get("timers_holdtime").(int)
+	}
+
+	if holdtime != 0 && holdtime < 3*keepalive {
+		return fmt.Errorf("timers_holdtime (%d) must be 0 or at least three times timers_keepalive (%d)", holdtime, keepalive)
+	}
+	return nil
+}
+
+// routerVRFBGPNeighborTimersAndBFD returns the timers and BFD to send: the
+// configured values, else current's (nil on create).
+func routerVRFBGPNeighborTimersAndBFD(d *schema.ResourceData, current *gona.RouterVRFBGPNeighbor) (*gona.BGPNeighborTimers, *gona.BGPNeighborBFD) {
+	var timers *gona.BGPNeighborTimers
+	var bfd *gona.BGPNeighborBFD
+	if current != nil {
+		timers, bfd = current.Timers, current.BFD
+	}
+
+	keepalive, holdtime := inConfig(d, "timers_keepalive"), inConfig(d, "timers_holdtime")
+	if keepalive || holdtime {
+		t := gona.BGPNeighborTimers{Keepalive: bgpNeighborDefaultKeepalive, Holdtime: bgpNeighborDefaultHoldtime}
+		if timers != nil {
+			t = *timers
+		}
+		if keepalive {
+			t.Keepalive = d.Get("timers_keepalive").(int)
+		}
+		if holdtime {
+			t.Holdtime = d.Get("timers_holdtime").(int)
+		}
+		timers = &t
+	}
+
+	if inConfig(d, "bfd_enabled") {
+		bfd = &gona.BGPNeighborBFD{Enabled: d.Get("bfd_enabled").(bool)}
+	}
+
+	return timers, bfd
 }
 
 func resourceRouterVRFBGPNeighborCreate(ctx context.Context, d *schema.ResourceData, m interface{}) diag.Diagnostics {
@@ -208,6 +309,8 @@ func resourceRouterVRFBGPNeighborCreate(ctx context.Context, d *schema.ResourceD
 			Remote: d.Get("remote_asn").(int),
 		},
 	}
+
+	createRequest.Timers, createRequest.BFD = routerVRFBGPNeighborTimersAndBFD(d, nil)
 
 	if v, ok := d.GetOk("name"); ok {
 		createRequest.Name = v.(string)
@@ -323,6 +426,14 @@ func resourceRouterVRFBGPNeighborRead(ctx context.Context, d *schema.ResourceDat
 	setValue("ipv6_enabled", neighbor.EnabledIPVersion.IPv6, d, &diags)
 	setValue("remote_asn", neighbor.ASN.Remote, d, &diags)
 
+	timers := gona.BGPNeighborTimers{Keepalive: bgpNeighborDefaultKeepalive, Holdtime: bgpNeighborDefaultHoldtime}
+	if neighbor.Timers != nil {
+		timers = *neighbor.Timers
+	}
+	setValue("timers_keepalive", timers.Keepalive, d, &diags)
+	setValue("timers_holdtime", timers.Holdtime, d, &diags)
+	setValue("bfd_enabled", neighbor.BFD != nil && neighbor.BFD.Enabled, d, &diags)
+
 	if neighbor.Source != nil {
 		setValue("source_address", neighbor.Source.Address, d, &diags)
 	}
@@ -385,6 +496,11 @@ func resourceRouterVRFBGPNeighborUpdate(ctx context.Context, d *schema.ResourceD
 	unlock := lockRouter(routerID)
 	defer unlock()
 
+	current, err := c.GetRouterVRFBGPNeighbor(routerID, vrfID, neighborID)
+	if err != nil {
+		return diag.FromErr(err)
+	}
+
 	updateRequest := gona.UpdateRouterVRFBGPNeighborRequest{
 		Address:        d.Get("address").(string),
 		IsShutdown:     d.Get("is_shutdown").(bool),
@@ -398,6 +514,7 @@ func resourceRouterVRFBGPNeighborUpdate(ctx context.Context, d *schema.ResourceD
 			Remote: d.Get("remote_asn").(int),
 		},
 	}
+	updateRequest.Timers, updateRequest.BFD = routerVRFBGPNeighborTimersAndBFD(d, current)
 
 	if v, ok := d.GetOk("name"); ok {
 		updateRequest.Name = v.(string)

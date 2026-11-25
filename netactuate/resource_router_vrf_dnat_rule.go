@@ -23,6 +23,9 @@ func resourceRouterVRFDNATRule() *schema.Resource {
 			StateContext: resourceRouterVRFDNATRuleImport,
 		},
 		CustomizeDiff: func(ctx context.Context, diff *schema.ResourceDiff, meta interface{}) error {
+			if err := checkRouterNATPorts(diff); err != nil {
+				return err
+			}
 			matchPortStart, hasMatchStart := diff.GetOk("match_port_start")
 			matchPortEnd, hasMatchEnd := diff.GetOk("match_port_end")
 			if hasMatchStart && hasMatchEnd {
@@ -65,8 +68,8 @@ func resourceRouterVRFDNATRule() *schema.Resource {
 			"ip_version": {
 				Type:             schema.TypeInt,
 				Required:         true,
-				ValidateDiagFunc: validation.ToDiagFunc(validation.IntInSlice([]int{4, 6})),
-				Description:      "IP version for this rule (4 or 6)",
+				ValidateDiagFunc: validation.ToDiagFunc(validation.IntInSlice([]int{4})),
+				Description:      "IP version for this rule. Must be 4",
 			},
 			"ip_version_computed": {
 				Type:        schema.TypeInt,
@@ -76,8 +79,8 @@ func resourceRouterVRFDNATRule() *schema.Resource {
 			"protocol": {
 				Type:             schema.TypeString,
 				Required:         true,
-				ValidateDiagFunc: validation.ToDiagFunc(validation.StringInSlice([]string{"TCP", "UDP", "ICMP"}, false)),
-				Description:      "Protocol to match (TCP, UDP, or ICMP)",
+				ValidateDiagFunc: validation.ToDiagFunc(validation.StringInSlice(routerNATProtocols, false)),
+				Description:      "Protocol to match (TCP, UDP, ICMP or ALL). Ports can only be set with TCP or UDP",
 			},
 			"description": {
 				Type:        schema.TypeString,
@@ -85,9 +88,29 @@ func resourceRouterVRFDNATRule() *schema.Resource {
 				Description: "Human-readable description of the rule",
 			},
 			"match_interface_id": {
-				Type:        schema.TypeInt,
-				Required:    true,
-				Description: "The interface in which the traffic is going out",
+				Type:         schema.TypeInt,
+				Optional:     true,
+				ExactlyOneOf: routerNATMatchKeys,
+				Description:  "The interface the traffic is coming in on. Exactly one of match_interface_id, match_tunnel_id, match_ipsec_peer_id or match_public_interface is required",
+			},
+			"match_tunnel_id": {
+				Type:         schema.TypeInt,
+				Optional:     true,
+				ExactlyOneOf: routerNATMatchKeys,
+				Description:  "The tunnel the traffic is coming in on",
+			},
+			"match_ipsec_peer_id": {
+				Type:         schema.TypeInt,
+				Optional:     true,
+				ExactlyOneOf: routerNATMatchKeys,
+				Description:  "The IPsec peer whose tunnel interface the traffic is coming in on",
+			},
+			"match_public_interface": {
+				Type:             schema.TypeBool,
+				Optional:         true,
+				ExactlyOneOf:     routerNATMatchKeys,
+				ValidateDiagFunc: validateRouterNATPublicInterface,
+				Description:      "Set to true to match traffic coming in on the router's public interface.",
 			},
 			"match_network": {
 				Type:        schema.TypeString,
@@ -142,6 +165,10 @@ func buildDNATPortRange(d *schema.ResourceData, startKey, endKey string) *gona.V
 	start, hasStart := d.GetOk(startKey)
 	end, hasEnd := d.GetOk(endKey)
 
+	if !hasStart && !hasEnd {
+		return nil
+	}
+
 	portRange := &gona.VPCPortRange{}
 	if hasStart {
 		portRange.Start = start.(int)
@@ -152,20 +179,8 @@ func buildDNATPortRange(d *schema.ResourceData, startKey, endKey string) *gona.V
 	return portRange
 }
 
-func buildDNATMatchConfig(d *schema.ResourceData) *struct {
-	InterfaceID int                `json:"interfaceId"`
-	Network     string             `json:"network"`
-	Port        *gona.VPCPortRange `json:"port,omitempty"`
-} {
-	return &struct {
-		InterfaceID int                `json:"interfaceId"`
-		Network     string             `json:"network"`
-		Port        *gona.VPCPortRange `json:"port,omitempty"`
-	}{
-		InterfaceID: d.Get("match_interface_id").(int),
-		Network:     d.Get("match_network").(string),
-		Port:        buildDNATPortRange(d, "match_port_start", "match_port_end"),
-	}
+func buildDNATMatchConfig(d *schema.ResourceData) *gona.RouterVRFNATMatch {
+	return buildRouterNATMatch(d, buildDNATPortRange(d, "match_port_start", "match_port_end"))
 }
 
 func buildDNATTranslationConfig(d *schema.ResourceData) *struct {
@@ -287,7 +302,7 @@ func resourceRouterVRFDNATRuleRead(ctx context.Context, d *schema.ResourceData, 
 	setValue("description", rule.Description, d, &diags)
 
 	if rule.Match != nil {
-		setValue("match_interface_id", rule.Match.InterfaceID, d, &diags)
+		setRouterNATMatch(d, rule.Match, &diags)
 		setValue("match_network", rule.Match.Network, d, &diags)
 		if rule.Match.Port != nil {
 			setValue("match_port_start", rule.Match.Port.Start, d, &diags)

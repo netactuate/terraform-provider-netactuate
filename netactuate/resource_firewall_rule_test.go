@@ -187,3 +187,93 @@ func TestRuleMatchesRequestIgnoresPriorityAndID(t *testing.T) {
 		t.Fatal("expected rule to NOT match once match_criteria differs")
 	}
 }
+
+func TestFindRuleByRequestWithNumericProtocolInSet(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/firewall/sets/9/rules", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"result":"success","code":200,"data":[
+			{"id":1,"ip_version":"IPv4","direction":"IN","action":"ACCEPT","enabled":true,"admin_comment":"gre","rule_priority":1,"match_criteria":{"protocol":47}},
+			{"id":2,"ip_version":"IPv4","direction":"IN","action":"ACCEPT","enabled":true,"admin_comment":"ssh","rule_priority":2,"match_criteria":{"protocol":"tcp","destination_port_start":22,"destination_port_end":22}}
+		]}`))
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	c := gona.NewClientCustom("test-key", srv.URL+"/")
+
+	port := 22
+	req := &gona.CreateFirewallRuleRequest{IPVersion: "IPv4", Direction: "IN", Action: "ACCEPT", Enabled: true, AdminComment: "ssh",
+		MatchCriteria: &gona.FirewallMatchCriteria{Protocol: "tcp", DestinationPortStart: &port, DestinationPortEnd: &port}}
+	rule, err := findRuleByRequest(c, 9, req)
+	if err != nil || rule.ID != 2 {
+		t.Fatalf("want rule 2, got %+v, %v", rule, err)
+	}
+	gre := &gona.CreateFirewallRuleRequest{IPVersion: "IPv4", Direction: "IN", Action: "ACCEPT", Enabled: true, AdminComment: "gre",
+		MatchCriteria: &gona.FirewallMatchCriteria{Protocol: "47"}}
+	if rule, err := findRuleByRequest(c, 9, gre); err != nil || rule.ID != 1 {
+		t.Fatalf("want rule 1, got %+v, %v", rule, err)
+	}
+}
+
+func TestFirewallProtocolValidation(t *testing.T) {
+	for _, ok := range []string{"tcp", "udp", "sctp", "icmp", "1", "47", "255"} {
+		if _, errs := validateFirewallProtocol(ok, "protocol"); len(errs) != 0 {
+			t.Errorf("%s rejected: %v", ok, errs)
+		}
+	}
+	for _, bad := range []string{"TCP", "gre", "0", "256", "047", "-1", ""} {
+		if _, errs := validateFirewallProtocol(bad, "protocol"); len(errs) == 0 {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+func TestFirewallRuleMatchCustomizeDiff(t *testing.T) {
+	base := map[string]interface{}{"firewall_set_id": 9, "action": "ACCEPT", "enabled": true}
+	cases := []struct {
+		extra map[string]interface{}
+		want  string
+	}{
+		{map[string]interface{}{"protocol": "tcp", "destination_port_start": 22}, ""},
+		{map[string]interface{}{"protocol": "sctp", "destination_port_start": 3868, "destination_port_end": 3868}, ""},
+		{map[string]interface{}{"protocol": "47"}, ""},
+		{map[string]interface{}{"protocol": "6"}, ""},
+		{map[string]interface{}{"destination_port_start": 22}, ""},
+		{map[string]interface{}{"protocol": "icmp", "icmp_type": "echo-request"}, ""},
+		{map[string]interface{}{"protocol": "6", "destination_port_start": 22}, `write "tcp" instead of "6"`},
+		{map[string]interface{}{"protocol": "47", "source_port_start": 1}, "only when protocol is tcp, udp or sctp"},
+		{map[string]interface{}{"protocol": "icmp", "destination_port_start": 22}, "only when protocol is tcp, udp or sctp"},
+		{map[string]interface{}{"protocol": "1", "icmp_type": "echo-request"}, `write "icmp" instead of "1"`},
+		{map[string]interface{}{"protocol": "tcp", "icmp_type": "echo-request"}, "icmp_type is matched only when protocol is icmp"},
+	}
+	for _, tc := range cases {
+		raw := map[string]interface{}{}
+		for k, v := range base {
+			raw[k] = v
+		}
+		for k, v := range tc.extra {
+			raw[k] = v
+		}
+		_, err := resourceFirewallRule().Diff(context.Background(), nil, terraform.NewResourceConfigRaw(raw), nil)
+		if tc.want == "" && err != nil {
+			t.Errorf("%v: unexpected error %v", tc.extra, err)
+		}
+		if tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+			t.Errorf("%v: want error containing %q, got %v", tc.extra, tc.want, err)
+		}
+	}
+}
+
+func TestFirewallRuleImportSetsSyncAfterPublish(t *testing.T) {
+	d := resourceFirewallRule().TestResourceData()
+	d.SetId("12/34")
+	out, err := resourceFirewallRuleImport(context.Background(), d, nil)
+	if err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	if !out[0].Get("sync_after_publish").(bool) {
+		t.Fatal("import must set sync_after_publish to its default")
+	}
+	if out[0].Get("firewall_set_id").(int) != 12 {
+		t.Fatal("firewall_set_id not set")
+	}
+}

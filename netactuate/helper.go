@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/hashicorp/go-cty/cty"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/netactuate/gona/gona"
@@ -169,6 +170,16 @@ func setIntPtr(key string, val *int, d *schema.ResourceData, diags *diag.Diagnos
 	if val != nil {
 		setValue(key, *val, d, diags)
 	}
+}
+
+// inConfig reports whether key is set in the configuration being applied or
+// planned.
+func inConfig(d interface{ GetRawConfig() cty.Value }, key string) bool {
+	raw := d.GetRawConfig()
+	if raw.IsNull() || !raw.IsKnown() || !raw.Type().HasAttribute(key) {
+		return false
+	}
+	return !raw.GetAttr(key).IsNull()
 }
 
 func nullableString(val *string) interface{} {
@@ -579,14 +590,14 @@ func reconcileServerTags(d *schema.ResourceData, c *gona.Client) diag.Diagnostic
 
 	for tid := range desiredIDs {
 		if !currentIDs[tid] {
-			if err := c.AssignTagResource(tid, rn, id); err != nil {
+			if err := c.AssignTagResource(tid, rn, id); err != nil && !tagAlreadyAssigned(err) {
 				return diag.Errorf("failed to assign tag %d to %s/%d: %s", tid, rn, id, err)
 			}
 		}
 	}
 	for tid := range currentIDs {
 		if !desiredIDs[tid] {
-			if err := c.RemoveTagResource(tid, rn, id); err != nil {
+			if err := c.RemoveTagResource(tid, rn, id); err != nil && !tagAlreadyRemoved(err) {
 				return diag.Errorf("failed to remove tag %d from %s/%d: %s", tid, rn, id, err)
 			}
 		}

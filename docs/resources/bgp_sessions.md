@@ -31,10 +31,18 @@ resource "netactuate_bgp_sessions" "example" {
 
 - `ipv6` (Boolean) Value sent to the NetActuate API for this field.
 - `redundant` (Boolean) Value sent to the NetActuate API for this field.
+- `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))
 
 ### Read-Only
 
 - `id` (String) The ID of this resource.
+
+<a id="nestedblock--timeouts"></a>
+### Nested Schema for `timeouts`
+
+Optional:
+
+- `delete` (String)
 
 ## Import
 

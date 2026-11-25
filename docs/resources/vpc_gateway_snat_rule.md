@@ -34,8 +34,8 @@ resource "netactuate_vpc_gateway_snat_rule" "example" {
 - `priority_after_rule_id` (Number) Place this rule after the given SNAT rule ID
 - `priority_location` (String) Place this rule at "start" or "end" of the rule list
 - `protocol` (String) Protocol to match (TCP, UDP, or ICMP)
-- `translation_address_end` (String) Upper bound of the public IP range for SNAT translation. If not set, the API defaults to the bastion IP.
-- `translation_address_start` (String) Lower bound of the public IP range for SNAT translation. If not set, the API defaults to the bastion IP.
+- `translation_address_end` (String) Upper bound of the public IP range for SNAT translation. If not set, traffic leaves from the VPC's outbound address.
+- `translation_address_start` (String) Lower bound of the public IP range for SNAT translation. If not set, traffic leaves from the VPC's outbound address.
 - `translation_port_end` (Number) End of the translation port range
 - `translation_port_start` (Number) Start of the translation port range
 

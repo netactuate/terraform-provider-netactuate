@@ -94,8 +94,11 @@ func resourceRouterVRFRead(ctx context.Context, d *schema.ResourceData, m interf
 
 	vrf, err := c.GetRouterVRF(routerID, vrfID)
 	if err != nil {
-		d.SetId("")
-		return nil
+		if gona.IsV3NotFound(err) {
+			d.SetId("")
+			return nil
+		}
+		return diag.FromErr(err)
 	}
 
 	var diags diag.Diagnostics
