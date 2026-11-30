@@ -7,7 +7,7 @@ toolchain go1.25.10
 require (
 	github.com/hashicorp/go-cty v1.5.0
 	github.com/hashicorp/terraform-plugin-sdk/v2 v2.38.2
-	github.com/netactuate/gona v0.4.9-0.20261130195350-fc6286eca8d4
+	github.com/netactuate/gona v0.4.9
 	gopkg.in/yaml.v3 v3.0.1
 )
 
