@@ -138,6 +138,9 @@ func testAccPreCheck(t *testing.T, names ...string) {
 			t.Skipf("%s must be set for NetActuate acceptance tests", name)
 		}
 	}
+	if err := testAccEndpointEnvError(os.Getenv); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func testAccName(testName string) string {
@@ -178,7 +181,7 @@ func testAccEnvInt(t *testing.T, name string) int {
 func testAccClients() *ProviderClients {
 	key := os.Getenv("NETACTUATE_API_KEY")
 	return &ProviderClients{
-		V2: gona.NewClient(key),
+		V2: gona.NewClientCustom(key, os.Getenv("NETACTUATE_API_URL")),
 		V3: gona.NewV3Client(key, os.Getenv("NETACTUATE_API_URL_V3")),
 	}
 }
@@ -230,6 +233,9 @@ func testSweepTracked(resourceType string, del func(*ProviderClients, int) error
 		if os.Getenv("NETACTUATE_API_KEY") == "" {
 			return nil
 		}
+		if err := testAccEndpointEnvError(os.Getenv); err != nil {
+			return err
+		}
 		clients := testAccClients()
 		for id := range testAccCreated[resourceType] {
 			if err := del(clients, id); err != nil {
@@ -240,18 +246,13 @@ func testSweepTracked(resourceType string, del func(*ProviderClients, int) error
 	}
 }
 
+// testAccProviderConfig always pins both endpoints; testAccPreCheck has
+// already refused to run when either variable is unset.
 func testAccProviderConfig() string {
-	if v := os.Getenv("NETACTUATE_API_URL"); v != "" {
-		return fmt.Sprintf(`
+	return fmt.Sprintf(`
 provider "netactuate" {
   api_url = %q
   api_url_v3 = %q
 }
-`, v, os.Getenv("NETACTUATE_API_URL_V3"))
-	}
-	return fmt.Sprintf(`
-provider "netactuate" {
-  api_url_v3 = %q
-}
-`, os.Getenv("NETACTUATE_API_URL_V3"))
+`, os.Getenv("NETACTUATE_API_URL"), os.Getenv("NETACTUATE_API_URL_V3"))
 }
