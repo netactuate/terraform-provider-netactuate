@@ -465,3 +465,39 @@ func TestDrop3ServerAttachWaitsForVPCReady(t *testing.T) {
 		t.Fatalf("posts %d: %v", posts, ds)
 	}
 }
+
+// Provider #65 review: subnet_id was Optional, Default 0, ForceNew, so once
+// the state held the subnet the API reports (an import, a state written by an
+// earlier version, or an API that resolves the default subnet), a config
+// without subnet_id planned a replacement on every run. Omitted must stay
+// stable; a configured value that differs must still replace.
+func TestDrop3ServerAttachmentSubnetPlan(t *testing.T) {
+	r := resourceVPCServerAttachment()
+	state := &terraform.InstanceState{ID: "1/2", Attributes: map[string]string{
+		"id": "1/2", "vpc_id": "1", "mbpkgid": "2", "subnet_id": "7", "nic_id": "11", "state": "attached", "address": "10.0.0.4", "membership": "attached",
+	}}
+	cases := []struct {
+		name        string
+		config      map[string]interface{}
+		wantReplace bool
+	}{
+		{"omitted subnet_id, upgrade and import state", map[string]interface{}{"vpc_id": 1, "mbpkgid": 2}, false},
+		{"same subnet_id", map[string]interface{}{"vpc_id": 1, "mbpkgid": 2, "subnet_id": 7}, false},
+		{"other subnet_id", map[string]interface{}{"vpc_id": 1, "mbpkgid": 2, "subnet_id": 9}, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			diff, err := r.Diff(context.Background(), state, terraform.NewResourceConfigRaw(tc.config), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			replace := diff != nil && diff.RequiresNew()
+			if replace != tc.wantReplace {
+				t.Fatalf("replace = %v, want %v (diff %#v)", replace, tc.wantReplace, diff)
+			}
+			if !tc.wantReplace && diff != nil && !diff.Empty() {
+				t.Fatalf("want no diff, got %#v", diff)
+			}
+		})
+	}
+}

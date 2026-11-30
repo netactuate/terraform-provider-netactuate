@@ -19,7 +19,6 @@ All arguments require replacement when changed. The server must be in the same l
 resource "netactuate_vpc_server_attachment" "example" {
   vpc_id = 12345
   mbpkgid = 67890
-  subnet_id = 0
 }
 ```
 
@@ -32,7 +31,7 @@ resource "netactuate_vpc_server_attachment" "example" {
 
 ### Optional
 
-- `subnet_id` (Number) Defaults to 0, the default subnet.
+- `subnet_id` (Number) Subnet to attach to. Omit for the VPC default subnet; the subnet the API reports is kept in state, and only a configured value that differs replaces the attachment.
 
 ### Read-Only
 

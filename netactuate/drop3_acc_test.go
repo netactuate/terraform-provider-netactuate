@@ -66,7 +66,7 @@ resource "netactuate_security_group_member" "test" {
 	case "vpc_subnet":
 		return fixture + fmt.Sprintf("\nresource \"netactuate_vpc_subnet\" \"test\" {\n vpc_id = %s\n network = \"172.31.251.0/24\"\n label = %q\n}\n", vpc, name)
 	case "vpc_server_attachment":
-		return fixture + fmt.Sprintf("\nresource \"netactuate_vpc_server_attachment\" \"test\" {\n vpc_id = %s\n mbpkgid = %d\n subnet_id = 0\n}\n", vpc, testAccEnvInt(t, "NETACTUATE_ACC_Q40_MBPKGID"))
+		return fixture + fmt.Sprintf("\nresource \"netactuate_vpc_server_attachment\" \"test\" {\n vpc_id = %s\n mbpkgid = %d\n}\n", vpc, testAccEnvInt(t, "NETACTUATE_ACC_Q40_MBPKGID"))
 	case "vpc_attachment":
 		bgp := ""
 		if step == 1 || step == 2 {
