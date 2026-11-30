@@ -22,7 +22,7 @@ data "netactuate_storage_block_volumes" "example" {
 
 ### Read-Only
 
-- `block_volumes` (List of Object) List of storage block volumes visible to the account (see [below for nested schema](#nestedatt--block_volumes))
+- `block_volumes` (List of Object, Sensitive) List of storage block volumes visible to the account (see [below for nested schema](#nestedatt--block_volumes))
 - `id` (String) The ID of this resource.
 
 <a id="nestedatt--block_volumes"></a>

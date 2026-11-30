@@ -14,6 +14,11 @@ func dataSourceAPIACLs() *schema.Resource {
 			"entries added by hand list none.",
 		ReadContext: dataSourceAPIACLsRead,
 		Schema: map[string]*schema.Schema{
+			"sub_user_id": {
+				Type:        schema.TypeInt,
+				Optional:    true,
+				Description: "List one team member's entries; 0 for the account's. Used only with the account owner's key.",
+			},
 			"acls": {
 				Type:        schema.TypeList,
 				Computed:    true,
@@ -99,7 +104,7 @@ func dataSourceAPIACLs() *schema.Resource {
 func dataSourceAPIACLsRead(ctx context.Context, d *schema.ResourceData, m interface{}) diag.Diagnostics {
 	c := m.(*ProviderClients).V2
 
-	acls, err := c.ListAPIACLs(nil)
+	acls, err := c.ListAPIACLs(configuredSubUserID(d))
 	if err != nil {
 		return diag.FromErr(err)
 	}

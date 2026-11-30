@@ -27,6 +27,10 @@ resource "netactuate_magic_mesh_router" "example" {
 - `mesh_id` (Number) The ID of the magic mesh.
 - `router_id` (Number) The ID of the cloud router to add to the mesh. Only routers with canJoinMagicMesh=true are eligible.
 
+### Optional
+
+- `confirm_asn_change` (Boolean) Confirms that joining the mesh changes the router's BGP ASN to 65432 and resets its router ID. Needed when the router's ASN is not already 65432. It is used only when the router joins, so changing it later has no effect. After the join, set local_asn = "65432" on the router's netactuate_router_vrf_bgp, or the next apply writes the old ASN back.
+
 ### Read-Only
 
 - `id` (String) The ID of this resource.

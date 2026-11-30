@@ -3,12 +3,12 @@
 page_title: "netactuate_router_vrf_ipsec_peer Resource - netactuate"
 subcategory: ""
 description: |-
-  Beta. The cloud router family is in beta: behaviour and schema may change. Manages an IPsec peer in a cloud router VRF.
+  Beta. The cloud router family is in beta: behaviour and schema may change. Manages an IPsec peer in a cloud router VRF. Its delete waits for the BGP neighbours, static routes and NAT rules that use it to be destroyed, and fails naming any that remain. Give those depends_on to it so Terraform deletes them first.
 ---
 
 # netactuate_router_vrf_ipsec_peer (Resource)
 
-Beta. The cloud router family is in beta: behaviour and schema may change. Manages an IPsec peer in a cloud router VRF.
+Beta. The cloud router family is in beta: behaviour and schema may change. Manages an IPsec peer in a cloud router VRF. Its delete waits for the BGP neighbours, static routes and NAT rules that use it to be destroyed, and fails naming any that remain. Give those `depends_on` to it so Terraform deletes them first.
 
 ## Example Usage
 
@@ -39,6 +39,7 @@ resource "netactuate_router_vrf_ipsec_peer" "example" {
 
 - `description` (String) Description of the IPSec peer.
 - `do_initiate_connection` (Boolean) Whether to initiate or respond to connection.
+- `force_destroy` (Boolean) Delete the BGP neighbours, static routes and NAT rules that use this IPsec peer along with it, instead of waiting for them to be destroyed. Use it for ones made outside this configuration; any this configuration manages are recreated on the next apply.
 - `overlay_ipv4` (String) Overlay tunnel IPv4 CIDR.
 - `overlay_ipv6` (String) Overlay tunnel IPv6 CIDR.
 - `peer_address` (String) Remote peer IPv4 address. Must be set in both modes. When do_initiate_connection is false (passive), the router accepts connections only from this address.

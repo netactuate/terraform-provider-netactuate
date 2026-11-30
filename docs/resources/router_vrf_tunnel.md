@@ -3,12 +3,12 @@
 page_title: "netactuate_router_vrf_tunnel Resource - netactuate"
 subcategory: ""
 description: |-
-  Beta. The cloud router family is in beta: behaviour and schema may change. Manages a GRE tunnel in a cloud router VRF.
+  Beta. The cloud router family is in beta: behaviour and schema may change. Manages a GRE tunnel in a cloud router VRF. Its delete waits for the BGP neighbours, static routes and NAT rules that use it to be destroyed, and fails naming any that remain. Give those depends_on to it so Terraform deletes them first.
 ---
 
 # netactuate_router_vrf_tunnel (Resource)
 
-Beta. The cloud router family is in beta: behaviour and schema may change. Manages a GRE tunnel in a cloud router VRF.
+Beta. The cloud router family is in beta: behaviour and schema may change. Manages a GRE tunnel in a cloud router VRF. Its delete waits for the BGP neighbours, static routes and NAT rules that use it to be destroyed, and fails naming any that remain. Give those `depends_on` to it so Terraform deletes them first.
 
 ## Example Usage
 
@@ -39,8 +39,11 @@ resource "netactuate_router_vrf_tunnel" "example" {
 ### Optional
 
 - `description` (String) A description for the tunnel.
+- `encapsulation` (String) The tunnel encapsulation: `gre` or `gretap`. When unset, a new tunnel uses `gre` and an existing one keeps its current encapsulation.
+- `force_destroy` (Boolean) Delete the BGP neighbours, static routes and NAT rules that use this tunnel along with it, instead of waiting for them to be destroyed. Use it for ones made outside this configuration; any this configuration manages are recreated on the next apply.
 - `ipv4_cidr` (String) An IPv4 address to apply to the tunnel interface.
 - `ipv6_cidr` (String) An IPv6 address to apply to the tunnel interface.
+- `source_address` (String) The IPv4 source address for the tunnel, an address configured on the router (such as a loopback). When unset, a new tunnel uses the router's public address and an existing one keeps its current source.
 
 ### Read-Only
 

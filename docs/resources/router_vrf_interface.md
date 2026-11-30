@@ -3,12 +3,12 @@
 page_title: "netactuate_router_vrf_interface Resource - netactuate"
 subcategory: ""
 description: |-
-  Beta. The cloud router family is in beta: behaviour and schema may change. Manages an interface in a cloud router VRF. An ethernet interface needs a hardware id issued by NetActuate support.
+  Beta. The cloud router family is in beta: behaviour and schema may change. Manages an interface in a cloud router VRF. Its delete waits for the BGP neighbours, static routes and NAT rules that use it to be destroyed, and fails naming any that remain. Give those depends_on to it so Terraform deletes them first. An ethernet interface needs a hardware id issued by NetActuate support.
 ---
 
 # netactuate_router_vrf_interface (Resource)
 
-Beta. The cloud router family is in beta: behaviour and schema may change. Manages an interface in a cloud router VRF. An ethernet interface needs a hardware id issued by NetActuate support.
+Beta. The cloud router family is in beta: behaviour and schema may change. Manages an interface in a cloud router VRF. Its delete waits for the BGP neighbours, static routes and NAT rules that use it to be destroyed, and fails naming any that remain. Give those `depends_on` to it so Terraform deletes them first. An ethernet interface needs a hardware id issued by NetActuate support.
 
 ## Example Usage
 
@@ -35,6 +35,7 @@ resource "netactuate_router_vrf_interface" "example" {
 
 - `description` (String) A description for the interface.
 - `ethernet_hardware_id` (String) When creating a new ethernet interface, you must provide the Hardware ID NetActuate support provided you.
+- `force_destroy` (Boolean) Delete the BGP neighbours, static routes and NAT rules that use this interface along with it, instead of waiting for them to be destroyed. Use it for ones made outside this configuration; any this configuration manages are recreated on the next apply.
 - `ipv4_cidr` (String) An IPv4 address to apply to the interface in CIDR notation (e.g., 192.0.2.1/24).
 - `ipv6_cidr` (String) An IPv6 address to apply to the interface in CIDR notation.
 - `wireguard_port` (Number) The port to use if this is a wireguard interface. Must be between 1 and 65535.

@@ -62,13 +62,13 @@ func resourceVPCGatewaySNATRule() *schema.Resource {
 				Type:        schema.TypeString,
 				Optional:    true,
 				Computed:    true,
-				Description: "Lower bound of the public IP range for SNAT translation. If not set, the API defaults to the bastion IP.",
+				Description: "Lower bound of the public IP range for SNAT translation. If not set, traffic leaves from the VPC's outbound address.",
 			},
 			"translation_address_end": {
 				Type:        schema.TypeString,
 				Optional:    true,
 				Computed:    true,
-				Description: "Upper bound of the public IP range for SNAT translation. If not set, the API defaults to the bastion IP.",
+				Description: "Upper bound of the public IP range for SNAT translation. If not set, traffic leaves from the VPC's outbound address.",
 			},
 			"translation_port_start": {
 				Type:        schema.TypeInt,

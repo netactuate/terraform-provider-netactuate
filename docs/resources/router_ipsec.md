@@ -30,6 +30,9 @@ resource "netactuate_router_ipsec" "example" {
 - `esp_encryption` (String) ESP encryption algorithm.
 - `esp_hash` (String) ESP hash algorithm.
 - `esp_lifetime_seconds` (Number) ESP SA lifetime in seconds (30-86400).
+- `ike_dead_peer_detection_action` (String) IKE dead peer detection action: `clear`, `hold` or `restart`. When unset, Terraform keeps the router's current setting (`clear` by default).
+- `ike_dead_peer_detection_interval` (Number) IKE dead peer detection interval in seconds (1-86400). When unset, Terraform keeps the router's current setting (30 by default).
+- `ike_dead_peer_detection_timeout` (Number) IKE dead peer detection timeout in seconds (1-86400). When unset, Terraform keeps the router's current setting (120 by default).
 - `ike_dh_group_number` (Number) Diffie-Hellman group number.
 - `ike_do_auto_renegotiation` (Boolean) Auto-reconnect on peer loss.
 - `ike_encryption` (String) IKE encryption algorithm.

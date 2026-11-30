@@ -29,7 +29,7 @@ resource "netactuate_vpc_backend_template" "example" {
 
 ### Optional
 
-- `backend_host` (Block List) Backend hosts in this template (see [below for nested schema](#nestedblock--backend_host))
+- `backend_host` (Block List) Backend hosts in this template. Leave unset to let a separate netactuate_vpc_backend_template_backends resource manage them without drift. (see [below for nested schema](#nestedblock--backend_host))
 - `description` (String) Description of the backend template
 
 ### Read-Only
