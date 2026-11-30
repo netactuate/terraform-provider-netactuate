@@ -6,6 +6,7 @@ import (
 	"log"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
@@ -13,20 +14,35 @@ import (
 	"github.com/netactuate/gona/gona"
 )
 
-const (
-	routerQueryDelay = 60 * time.Second
-)
+// routerQueryDelay is the pause after each change to a router.
+var routerQueryDelay = 3 * time.Second
 
 var routerMu sync.Map
+
+// routerPending counts the calls holding or waiting for each router's lock.
+var routerPending sync.Map
 
 func lockRouter(id int) func() {
 	val, _ := routerMu.LoadOrStore(id, &sync.Mutex{})
 	mu := val.(*sync.Mutex)
+	pending := routerPendingCount(id)
+	atomic.AddInt64(pending, 1)
 	mu.Lock()
 	return func() {
 		time.Sleep(routerQueryDelay)
 		mu.Unlock()
+		atomic.AddInt64(pending, -1)
 	}
+}
+
+func routerPendingCount(id int) *int64 {
+	val, _ := routerPending.LoadOrStore(id, new(int64))
+	return val.(*int64)
+}
+
+// routerBusy reports whether another change to the router is running or queued in this provider.
+func routerBusy(id int) bool {
+	return atomic.LoadInt64(routerPendingCount(id)) > 0
 }
 
 func resourceRouter() *schema.Resource {
@@ -97,20 +113,22 @@ func resourceRouter() *schema.Resource {
 				Description: "The current status of the cloud router (e.g., 'offline', 'active').",
 			},
 			"plan": {
-				Type:         schema.TypeString,
-				Optional:     true,
-				Computed:     true,
-				ForceNew:     true,
-				ExactlyOneOf: []string{"plan", "package_id"},
-				Description:  "Plan/package name for the cloud router (e.g. \"VR2x2x25\"). Resolved to package_id on create.",
+				Type:             schema.TypeString,
+				Optional:         true,
+				Computed:         true,
+				ForceNew:         true,
+				ExactlyOneOf:     []string{"plan", "package_id"},
+				DiffSuppressFunc: suppressImportedRouterPackageDiff,
+				Description:      "Plan/package name for the cloud router (e.g. \"VR2x2x25\"). Resolved to package_id on create. On an imported router, plan and package_id stay unset in state and changes to them are ignored.",
 			},
 			"package_id": {
-				Type:         schema.TypeInt,
-				Optional:     true,
-				Computed:     true,
-				ForceNew:     true,
-				ExactlyOneOf: []string{"plan", "package_id"},
-				Description:  "The id of the package for the server which backs your cloud router.",
+				Type:             schema.TypeInt,
+				Optional:         true,
+				Computed:         true,
+				ForceNew:         true,
+				ExactlyOneOf:     []string{"plan", "package_id"},
+				DiffSuppressFunc: suppressImportedRouterPackageDiff,
+				Description:      "The id of the package for the server which backs your cloud router. On an imported router, plan and package_id stay unset in state and changes to them are ignored.",
 			},
 			"location": {
 				Type:             schema.TypeString,
@@ -323,6 +341,16 @@ func resourceRouterImport(ctx context.Context, d *schema.ResourceData, m interfa
 	d.Set("router_id", routerID)
 
 	return []*schema.ResourceData{d}, nil
+}
+
+// suppressImportedRouterPackageDiff suppresses package_id and plan diffs on an imported router.
+func suppressImportedRouterPackageDiff(k, old, new string, d *schema.ResourceData) bool {
+	if d == nil || d.Id() == "" {
+		return false
+	}
+	oldPackageID, _ := d.GetChange("package_id")
+	oldPlan, _ := d.GetChange("plan")
+	return oldPackageID.(int) == 0 && oldPlan.(string) == ""
 }
 
 func parseRouterID(id string) (int, error) {

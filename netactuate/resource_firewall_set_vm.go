@@ -74,7 +74,7 @@ func resourceFirewallSetVMCreate(ctx context.Context, d *schema.ResourceData, m 
 	setPriority := d.Get("set_priority").(int)
 
 	_, err := c.AttachFirewallSetVM(setID, mbpkgid, interfaceID, setPriority)
-	if err != nil {
+	if err != nil && !strings.Contains(err.Error(), "already attached to the firewall set") {
 		return diag.Errorf("failed to attach VM %d to firewall set %d: %s", mbpkgid, setID, err)
 	}
 

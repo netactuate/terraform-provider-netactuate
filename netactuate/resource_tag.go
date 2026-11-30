@@ -207,17 +207,8 @@ func resourceTagDelete(ctx context.Context, d *schema.ResourceData, m interface{
 			d.SetId("")
 			return nil
 		}
-		// The API refuses with 412 when a tag is locked or still assigned to something. The
-		// underlying message says which, and is passed through, but on its own it does not tell
-		// the reader what to do about it. Behaviour documented in gona's DeleteTag; the two
-		// causes are recorded there rather than measured here, because provoking a 412 needs a
-		// locked tag or a live assignment.
-		if strings.Contains(err.Error(), "412") {
-			return diag.Errorf(
-				"tag %d could not be deleted: %s. A tag is refused while it is locked "+
-					"(is_locked = 1) or still assigned to a resource. Remove the "+
-					"netactuate_tag_assignment resources that reference it, or clear is_locked, "+
-					"then retry.", id, err)
+		if strings.Contains(err.Error(), "This tag is locked and cannot be removed") {
+			return diag.Errorf("tag %d could not be deleted: it is locked (is_locked = 1). Unlock it, then retry.", id)
 		}
 		return diag.FromErr(err)
 	}
@@ -283,8 +274,9 @@ func setTagState(tag *gona.Tag, d *schema.ResourceData, diags *diag.Diagnostics)
 }
 
 func tagNotFound(err error) bool {
-	return strings.Contains(strings.ToLower(err.Error()), "tag ") &&
-		strings.Contains(strings.ToLower(err.Error()), "not found")
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "tag could not be found") ||
+		(strings.Contains(msg, "tag ") && strings.Contains(msg, "not found"))
 }
 
 // normaliseTagName mirrors the platform's own normalisation so a plan can settle.

@@ -55,7 +55,7 @@ func resourceServerNICCreate(ctx context.Context, d *schema.ResourceData, m inte
 	created, err := c.AttachServerNIC(mbpkgID, &gona.ServerNICAttachRequest{
 		CustomerVLANID: customerVLANID,
 	})
-	if err != nil {
+	if err != nil && !strings.Contains(err.Error(), "This network interface is already assigned to the server") {
 		return diag.Errorf("attaching VLAN %d NIC to server %d: %s", customerVLANID, mbpkgID, err)
 	}
 

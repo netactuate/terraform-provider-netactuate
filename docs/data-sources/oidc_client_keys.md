@@ -28,7 +28,7 @@ data "netactuate_oidc_client_keys" "example" {
 ### Read-Only
 
 - `id` (String) The ID of this resource.
-- `keys` (List of Object) Keys attached to the OIDC client (see [below for nested schema](#nestedatt--keys))
+- `keys` (List of Object, Sensitive) Keys attached to the OIDC client (see [below for nested schema](#nestedatt--keys))
 
 <a id="nestedatt--keys"></a>
 ### Nested Schema for `keys`

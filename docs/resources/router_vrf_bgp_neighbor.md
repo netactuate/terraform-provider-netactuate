@@ -3,21 +3,22 @@
 page_title: "netactuate_router_vrf_bgp_neighbor Resource - netactuate"
 subcategory: ""
 description: |-
-  Beta. The cloud router family is in beta: behaviour and schema may change. Manages a BGP neighbour in a cloud router VRF.
+  Beta. The cloud router family is in beta: behaviour and schema may change. Manages a BGP neighbour in a cloud router VRF. A neighbour reached over a tunnel, IPsec peer or interface needs depends_on to that link, so Terraform deletes the neighbour first.
 ---
 
 # netactuate_router_vrf_bgp_neighbor (Resource)
 
-Beta. The cloud router family is in beta: behaviour and schema may change. Manages a BGP neighbour in a cloud router VRF.
+Beta. The cloud router family is in beta: behaviour and schema may change. Manages a BGP neighbour in a cloud router VRF. A neighbour reached over a tunnel, IPsec peer or interface needs `depends_on` to that link, so Terraform deletes the neighbour first.
 
 ## Example Usage
 
 ```terraform
 resource "netactuate_router_vrf_bgp_neighbor" "example" {
-  address    = "192.0.2.10"
-  remote_asn = 64512
-  router_id  = 12345
-  vrf_id     = 12345
+  address      = "192.0.2.10"
+  remote_asn   = 64512
+  router_id    = 12345
+  vrf_id       = 12345
+  ipv4_enabled = true
 }
 ```
 
@@ -33,6 +34,7 @@ resource "netactuate_router_vrf_bgp_neighbor" "example" {
 
 ### Optional
 
+- `bfd_enabled` (Boolean) Whether BFD is enabled for the neighbor. When unset, Terraform keeps the neighbor's current setting.
 - `description` (String) A description for the BGP neighbor.
 - `do_as_override` (Boolean) If true, this enabled as-override, overriding the ASN in outbound updates to your local ASN. This may be required if you peer with magic mesh or the cloud router from multiple peers that share the same ASN.
 - `do_next_hop_self` (Boolean) If true, this enables nexthop-self, which is very common for eBGP peering.
@@ -47,6 +49,8 @@ resource "netactuate_router_vrf_bgp_neighbor" "example" {
 - `md5_secret` (String, Sensitive) The MD5 secret with your neighbor.
 - `name` (String) Name your BGP neighbor something if you want to.
 - `source_address` (String) The IP address to optionally use as the source when establishing the BGP session.
+- `timers_holdtime` (Number) The hold timer in seconds: 0 disables it, otherwise at least three times `timers_keepalive`, up to 7200. Defaults to 180. When unset, Terraform keeps the neighbor's current timers.
+- `timers_keepalive` (Number) The keepalive timer in seconds (1-3600). Defaults to 60. When unset, Terraform keeps the neighbor's current timers.
 
 ### Read-Only
 

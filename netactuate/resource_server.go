@@ -76,6 +76,9 @@ func resourceServer() *schema.Resource {
 				Type:     schema.TypeString,
 				ForceNew: false,
 				Required: true,
+				DiffSuppressFunc: func(_, oldV, newV string, d *schema.ResourceData) bool {
+					return d.Id() != "" && planChangeKind(oldV, newV) == "same"
+				},
 			},
 			"allow_downsize_reboot": {
 				Type:        schema.TypeBool,
@@ -194,24 +197,6 @@ func resourceServer() *schema.Resource {
 			},
 		},
 		CustomizeDiff: customdiff.Sequence(
-			// Plan diff cleanup: suppress cosmetic no-op plan diffs (same plan,
-			// possibly different name casing) so `terraform plan` shows "no
-			// changes" and we never scale for nothing. The downgrade/unknown
-			// POLICY check is in resourceServerUpdate (apply-time), NOT here:
-			// CustomizeDiff also fires on `terraform refresh`, and a policy
-			// error during refresh would block the very operation that is meant
-			// to surface portal drift. Plan-time will still SHOW the diff (e.g.
-			// `~ plan: "VR2x1x25" -> "VR1x1x25"`); apply will reject it.
-			func(_ context.Context, d *schema.ResourceDiff, _ interface{}) error {
-				if d.Id() == "" || !d.HasChange("plan") {
-					return nil
-				}
-				oldV, newV := d.GetChange("plan")
-				if planChangeKind(oldV.(string), newV.(string)) == "same" {
-					return d.Clear("plan")
-				}
-				return nil
-			},
 			customdiff.ComputedIf("build_job_id", func(_ context.Context, d *schema.ResourceDiff, meta interface{}) bool {
 				return d.HasChange("location_id") || serverLocationPair.NameReallyChanged(d) ||
 					d.HasChange("image_id") || serverImagePair.NameReallyChanged(d) ||
@@ -567,12 +552,20 @@ func resourceServerUpdate(ctx context.Context, d *schema.ResourceData, m interfa
 
 		log.Printf("[DEBUG] Scaling server %d to plan %q (allow_downsize_reboot=%v)", id, newPlan, allowReboot)
 
-		jobID, err := c.ScaleServer(id, &gona.ScaleServerRequest{
-			PkgName:     newPlan,
-			AllowReboot: allowReboot,
-		})
-		if err != nil {
-			return diag.FromErr(err)
+		var jobID int
+		for i := 0; ; i++ {
+			jobID, err = c.ScaleServer(id, &gona.ScaleServerRequest{
+				PkgName:     newPlan,
+				AllowReboot: allowReboot,
+			})
+			if err == nil {
+				break
+			}
+			if !serverBusy(err) || i == serverBusyRetries-1 {
+				return diag.FromErr(err)
+			}
+			log.Printf("[DEBUG] Scale of server %d refused while another job runs, retrying: %s", id, err)
+			time.Sleep(serverBusyInterval)
 		}
 
 		log.Printf("[DEBUG] Scale job started with jobID: %d", jobID)
@@ -742,6 +735,9 @@ func resourceServerDelete(ctx context.Context, d *schema.ResourceData, m interfa
 			d.SetId("")
 			return nil
 		}
+		if serverLocked(err) {
+			return diag.Errorf("server %d could not be deleted: %s", id, err)
+		}
 		log.Printf("[DEBUG] Delete attempt %d/%d for server %d failed: %s", i+1, deleteRetries, id, err)
 		if i == deleteRetries-1 {
 			return diag.Errorf("failed to delete server %d after %d attempts: %s", id, deleteRetries, err)
@@ -847,4 +843,29 @@ func getParams(d *schema.ResourceData, client *gona.Client) (int, int, diag.Diag
 	}
 
 	return locationId, imageId, diags
+}
+
+const (
+	serverBusyRetries  = 10
+	serverBusyInterval = 20 * time.Second
+)
+
+func serverBusy(err error) bool {
+	msg := err.Error()
+	for _, busy := range []string{
+		"another job is still processing",
+		"validate_is_building",
+		"validate_is_utility",
+		"has an active custom image creation job",
+	} {
+		if strings.Contains(msg, busy) {
+			return true
+		}
+	}
+	return false
+}
+
+func serverLocked(err error) bool {
+	msg := err.Error()
+	return strings.Contains(msg, "The server is locked") || strings.Contains(msg, "The server is fully locked by owner")
 }

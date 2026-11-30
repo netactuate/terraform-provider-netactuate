@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
@@ -14,12 +15,17 @@ import (
 
 func resourceRouterVRFTunnel() *schema.Resource {
 	return &schema.Resource{
-		Description:   "Beta. The cloud router family is in beta: behaviour and schema may change. Manages a GRE tunnel in a cloud router VRF.",
+		Description:   "Beta. The cloud router family is in beta: behaviour and schema may change. Manages a GRE tunnel in a cloud router VRF. Its delete waits for the BGP neighbours, static routes and NAT rules that use it to be destroyed, and fails naming any that remain. Give those `depends_on` to it so Terraform deletes them first.",
 		CreateContext: resourceRouterVRFTunnelCreate,
 		ReadContext:   resourceRouterVRFTunnelRead,
 		UpdateContext: resourceRouterVRFTunnelUpdate,
 		DeleteContext: resourceRouterVRFTunnelDelete,
 		Schema: map[string]*schema.Schema{
+			"force_destroy": {
+				Type:        schema.TypeBool,
+				Optional:    true,
+				Description: "Delete the BGP neighbours, static routes and NAT rules that use this tunnel along with it, instead of waiting for them to be destroyed. Use it for ones made outside this configuration; any this configuration manages are recreated on the next apply.",
+			},
 			"router_id": {
 				Type:        schema.TypeInt,
 				Required:    true,
@@ -78,6 +84,20 @@ func resourceRouterVRFTunnel() *schema.Resource {
 				Computed:    true,
 				Description: "The source IP address for the tunnel endpoint.",
 			},
+			"encapsulation": {
+				Type:         schema.TypeString,
+				Optional:     true,
+				Computed:     true,
+				ValidateFunc: validation.StringInSlice([]string{"gre", "gretap"}, false),
+				Description:  "The tunnel encapsulation: `gre` or `gretap`. When unset, a new tunnel uses `gre` and an existing one keeps its current encapsulation.",
+			},
+			"source_address": {
+				Type:         schema.TypeString,
+				Optional:     true,
+				Computed:     true,
+				ValidateFunc: validation.IsIPv4Address,
+				Description:  "The IPv4 source address for the tunnel, an address configured on the router (such as a loopback). When unset, a new tunnel uses the router's public address and an existing one keeps its current source.",
+			},
 			"ip_version": {
 				Type:        schema.TypeInt,
 				Computed:    true,
@@ -113,6 +133,7 @@ func resourceRouterVRFTunnelCreate(ctx context.Context, d *schema.ResourceData, 
 	unlock := lockRouter(routerID)
 	defer unlock()
 
+	var err error
 	createRequest := gona.CreateRouterVRFTunnelRequest{
 		IPKey: ipKey,
 		Name:  name,
@@ -125,6 +146,11 @@ func resourceRouterVRFTunnelCreate(ctx context.Context, d *schema.ResourceData, 
 	if v, ok := d.GetOk("description"); ok {
 		description := v.(string)
 		createRequest.Description = &description
+	}
+
+	createRequest.SourceAddress, createRequest.Encapsulation, err = routerVRFTunnelSourceAndEncapsulation(c, d, routerID, nil)
+	if err != nil {
+		return diag.FromErr(err)
 	}
 
 	if v, ok := d.GetOk("ipv4_cidr"); ok {
@@ -182,6 +208,12 @@ func resourceRouterVRFTunnelRead(ctx context.Context, d *schema.ResourceData, m 
 	setValue("ip_version", tunnel.IPVersion, d, &diags)
 	setValue("endpoint_address_remote", tunnel.EndpointAddress.Remote, d, &diags)
 	setValue("endpoint_address_source", tunnel.EndpointAddress.Source, d, &diags)
+	if tunnel.Encapsulation != nil {
+		setValue("encapsulation", *tunnel.Encapsulation, d, &diags)
+	}
+	if tunnel.SourceAddress != nil {
+		setValue("source_address", *tunnel.SourceAddress, d, &diags)
+	}
 	d.SetId(fmt.Sprintf("%d/%d/%d", routerID, vrfID, tunnel.TunnelID))
 
 	return diags
@@ -190,6 +222,10 @@ func resourceRouterVRFTunnelRead(ctx context.Context, d *schema.ResourceData, m 
 func resourceRouterVRFTunnelUpdate(ctx context.Context, d *schema.ResourceData, m interface{}) diag.Diagnostics {
 	c := m.(*ProviderClients).V3
 
+	if !d.HasChangeExcept("force_destroy") {
+		return nil
+	}
+
 	routerID, vrfID, tunnelID, err := parseRouterVRFTunnelImportID(d.Id())
 	if err != nil {
 		return diag.FromErr(err)
@@ -197,6 +233,11 @@ func resourceRouterVRFTunnelUpdate(ctx context.Context, d *schema.ResourceData, 
 
 	unlock := lockRouter(routerID)
 	defer unlock()
+
+	current, err := c.GetRouterVRFTunnel(routerID, vrfID, tunnelID)
+	if err != nil {
+		return diag.FromErr(err)
+	}
 
 	ipKey := d.Get("ip_key").(int)
 	name := d.Get("name").(string)
@@ -210,6 +251,11 @@ func resourceRouterVRFTunnelUpdate(ctx context.Context, d *schema.ResourceData, 
 		EndpointAddress: gona.UpdateRouterVRFTunnelEndpoint{
 			Remote: endpointRemote,
 		},
+	}
+
+	updateRequest.SourceAddress, updateRequest.Encapsulation, err = routerVRFTunnelSourceAndEncapsulation(c, d, routerID, current)
+	if err != nil {
+		return diag.FromErr(err)
 	}
 
 	if v, ok := d.GetOk("description"); ok {
@@ -235,6 +281,36 @@ func resourceRouterVRFTunnelUpdate(ctx context.Context, d *schema.ResourceData, 
 	return resourceRouterVRFTunnelRead(ctx, d, m)
 }
 
+// routerVRFTunnelSourceAndEncapsulation returns the source address and
+// encapsulation to send: the configured values, else current's (nil on create).
+func routerVRFTunnelSourceAndEncapsulation(c *gona.V3Client, d *schema.ResourceData, routerID int, current *gona.RouterVRFTunnel) (*string, *string, error) {
+	var source, encapsulation *string
+	if current != nil {
+		source, encapsulation = current.SourceAddress, current.Encapsulation
+	}
+
+	if inConfig(d, "encapsulation") {
+		v := d.Get("encapsulation").(string)
+		encapsulation = &v
+	}
+	if inConfig(d, "source_address") {
+		v := d.Get("source_address").(string)
+		source = &v
+	}
+
+	if source != nil {
+		config, err := c.GetRouterConfig(routerID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if string(config.Metadata.IPv4Address) == *source {
+			source = nil
+		}
+	}
+
+	return source, encapsulation, nil
+}
+
 func resourceRouterVRFTunnelDelete(ctx context.Context, d *schema.ResourceData, m interface{}) diag.Diagnostics {
 	c := m.(*ProviderClients).V3
 
@@ -243,17 +319,22 @@ func resourceRouterVRFTunnelDelete(ctx context.Context, d *schema.ResourceData, 
 		return diag.FromErr(err)
 	}
 
-	unlock := lockRouter(routerID)
-	defer unlock()
-
-	err = c.DeleteRouterVRFTunnel(routerID, vrfID, tunnelID)
-	if err != nil {
-		if gona.IsV3NotFound(err) {
-			return nil
-		}
-		return diag.FromErr(err)
-	}
-	return nil
+	force := d.Get("force_destroy").(bool)
+	err = deleteRouterLink(ctx, routerLinkDelete{
+		routerID: routerID,
+		what:     fmt.Sprintf("tunnel %d on router %d VRF %d", tunnelID, routerID, vrfID),
+		impact: func() (*gona.RouterLinkDeleteImpact, error) {
+			return c.GetRouterVRFTunnelDeleteImpact(routerID, vrfID, tunnelID)
+		},
+		del: func() error {
+			if force {
+				return c.DeleteRouterVRFTunnelCascade(routerID, vrfID, tunnelID)
+			}
+			return c.DeleteRouterVRFTunnel(routerID, vrfID, tunnelID)
+		},
+		force: force,
+	}, lockRouter, time.Now().Add(d.Timeout(schema.TimeoutDelete)))
+	return diag.FromErr(err)
 }
 
 func resourceRouterVRFTunnelImport(ctx context.Context, d *schema.ResourceData, m interface{}) ([]*schema.ResourceData, error) {

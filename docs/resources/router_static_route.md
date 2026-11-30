@@ -3,12 +3,12 @@
 page_title: "netactuate_router_static_route Resource - netactuate"
 subcategory: ""
 description: |-
-  Beta. The cloud router family is in beta: behaviour and schema may change. Manages a static route in a cloud router VRF.
+  Beta. The cloud router family is in beta: behaviour and schema may change. Manages a static route in a cloud router VRF. A route whose next_hop is on a tunnel, IPsec peer or interface needs depends_on to that link, so Terraform deletes the route first.
 ---
 
 # netactuate_router_static_route (Resource)
 
-Beta. The cloud router family is in beta: behaviour and schema may change. Manages a static route in a cloud router VRF.
+Beta. The cloud router family is in beta: behaviour and schema may change. Manages a static route in a cloud router VRF. A route whose `next_hop` is on a tunnel, IPsec peer or interface needs `depends_on` to that link, so Terraform deletes the route first.
 
 ## Example Usage
 

@@ -103,8 +103,11 @@ func resourceRouterNTPRead(ctx context.Context, d *schema.ResourceData, m interf
 
 	ntp, err := c.GetRouterNTPConfig(routerID)
 	if err != nil {
-		d.SetId("")
-		return nil
+		if gona.IsV3NotFound(err) {
+			d.SetId("")
+			return nil
+		}
+		return diag.FromErr(err)
 	}
 
 	var diags diag.Diagnostics
@@ -188,12 +191,18 @@ func resourceRouterNTPDelete(ctx context.Context, d *schema.ResourceData, m inte
 
 	_, err = c.GetRouter(routerID)
 	if err != nil {
-		return nil
+		if gona.IsV3NotFound(err) {
+			return nil
+		}
+		return diag.FromErr(err)
 	}
 
 	ntpConfig, err := c.GetRouterNTPConfig(routerID)
 	if err != nil {
-		return nil
+		if gona.IsV3NotFound(err) {
+			return nil
+		}
+		return diag.FromErr(err)
 	}
 
 	enabled := false
