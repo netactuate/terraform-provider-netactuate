@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/hashicorp/go-cty/cty"
@@ -112,16 +112,7 @@ func resourceMetal() *schema.Resource {
 	}
 }
 func isNotFoundOrUnprocessable(err error) bool {
-	if err == nil {
-		return false
-	}
-	errMsg := err.Error()
-
-	if regexp.MustCompile(`(?i)404`).MatchString(errMsg) || regexp.MustCompile(`(?i)422`).MatchString(errMsg) {
-		return true
-	}
-
-	return false
+	return err != nil && gona.IsNotFound(err)
 }
 
 func getMetalDatacenter(d *schema.ResourceData, client *gona.Client) (int, *diag.Diagnostic) {
@@ -347,6 +338,10 @@ func resourceMetalDelete(ctx context.Context, d *schema.ResourceData, m interfac
 	}
 
 	if _, err := c.CancelPackage(req); err != nil {
+		if strings.Contains(err.Error(), "The server has an active cancellation request") {
+			d.SetId("")
+			return diag.Diagnostics{{Severity: diag.Warning, Summary: fmt.Sprintf("dedicated server %d already has a cancellation request; removed from state", id)}}
+		}
 		log.Printf("[ERROR] Dedicated server %d cancellation failed: %s", id, err)
 		return diag.FromErr(err)
 	}

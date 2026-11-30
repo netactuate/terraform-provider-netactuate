@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
@@ -14,7 +15,7 @@ import (
 
 func resourceRouterVRFInterface() *schema.Resource {
 	return &schema.Resource{
-		Description:   "Beta. The cloud router family is in beta: behaviour and schema may change. Manages an interface in a cloud router VRF. An ethernet interface needs a hardware id issued by NetActuate support.",
+		Description:   "Beta. The cloud router family is in beta: behaviour and schema may change. Manages an interface in a cloud router VRF. Its delete waits for the BGP neighbours, static routes and NAT rules that use it to be destroyed, and fails naming any that remain. Give those `depends_on` to it so Terraform deletes them first. An ethernet interface needs a hardware id issued by NetActuate support.",
 		CreateContext: resourceRouterVRFInterfaceCreate,
 		ReadContext:   resourceRouterVRFInterfaceRead,
 		UpdateContext: resourceRouterVRFInterfaceUpdate,
@@ -23,6 +24,11 @@ func resourceRouterVRFInterface() *schema.Resource {
 			StateContext: resourceRouterVRFInterfaceImport,
 		},
 		Schema: map[string]*schema.Schema{
+			"force_destroy": {
+				Type:        schema.TypeBool,
+				Optional:    true,
+				Description: "Delete the BGP neighbours, static routes and NAT rules that use this interface along with it, instead of waiting for them to be destroyed. Use it for ones made outside this configuration; any this configuration manages are recreated on the next apply.",
+			},
 			"router_id": {
 				Type:        schema.TypeInt,
 				Required:    true,
@@ -152,8 +158,11 @@ func resourceRouterVRFInterfaceRead(ctx context.Context, d *schema.ResourceData,
 
 	interfaceVRF, err := c.GetRouterVRFInterface(routerID, vrfID, interfaceID)
 	if err != nil {
-		d.SetId("")
-		return nil
+		if gona.IsV3NotFound(err) {
+			d.SetId("")
+			return nil
+		}
+		return diag.FromErr(err)
 	}
 
 	var diags diag.Diagnostics
@@ -181,6 +190,10 @@ func resourceRouterVRFInterfaceRead(ctx context.Context, d *schema.ResourceData,
 
 func resourceRouterVRFInterfaceUpdate(ctx context.Context, d *schema.ResourceData, m interface{}) diag.Diagnostics {
 	c := m.(*ProviderClients).V3
+
+	if !d.HasChangeExcept("force_destroy") {
+		return nil
+	}
 
 	routerID, vrfID, interfaceID, err := parseRouterVRFInterfaceResourceID(d.Id())
 	if err != nil {
@@ -236,17 +249,22 @@ func resourceRouterVRFInterfaceDelete(ctx context.Context, d *schema.ResourceDat
 		return diag.FromErr(err)
 	}
 
-	unlock := lockRouter(routerID)
-	defer unlock()
-
-	err = c.DeleteRouterVRFInterface(routerID, vrfID, interfaceID)
-	if err != nil {
-		if gona.IsV3NotFound(err) {
-			return nil
-		}
-		return diag.FromErr(err)
-	}
-	return nil
+	force := d.Get("force_destroy").(bool)
+	err = deleteRouterLink(ctx, routerLinkDelete{
+		routerID: routerID,
+		what:     fmt.Sprintf("interface %d on router %d VRF %d", interfaceID, routerID, vrfID),
+		impact: func() (*gona.RouterLinkDeleteImpact, error) {
+			return c.GetRouterVRFInterfaceDeleteImpact(routerID, vrfID, interfaceID)
+		},
+		del: func() error {
+			if force {
+				return c.DeleteRouterVRFInterfaceCascade(routerID, vrfID, interfaceID)
+			}
+			return c.DeleteRouterVRFInterface(routerID, vrfID, interfaceID)
+		},
+		force: force,
+	}, lockRouter, time.Now().Add(d.Timeout(schema.TimeoutDelete)))
+	return diag.FromErr(err)
 }
 
 func resourceRouterVRFInterfaceImport(ctx context.Context, d *schema.ResourceData, m interface{}) ([]*schema.ResourceData, error) {

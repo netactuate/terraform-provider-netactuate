@@ -33,6 +33,10 @@ resource "netactuate_router_vrf_bgp" "example" {
 - `router_id` (Number) The ID of the cloud router.
 - `vrf_id` (Number) The ID of the VRF.
 
+### Optional
+
+- `bgp_router_id` (String) The VRF's BGP router ID, an IPv4 address; a loopback address on the router is recommended. Changing it resets every BGP session in the VRF. When unset, Terraform keeps the current router ID; a VRF with no router ID and no neighbors gets the router's loopback address, or else its public address. On a MagicMesh member's default VRF it must be the loopback address or the current router ID.
+
 ### Read-Only
 
 - `id` (String) The ID of this resource.

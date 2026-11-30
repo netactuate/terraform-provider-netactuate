@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/terraform"
 	"github.com/netactuate/gona/gona"
@@ -140,5 +141,12 @@ func TestResourceBGPSessionReadRecoversFieldsAfterImport(t *testing.T) {
 				t.Fatalf("expected redundant=%v, got %v", tc.wantRedundant, got)
 			}
 		})
+	}
+}
+
+func TestBGPSessionsDeleteTimeoutDefault(t *testing.T) {
+	to := resourceBGPSessions().Timeouts
+	if to == nil || to.Delete == nil || *to.Delete != 10*time.Minute {
+		t.Fatalf("delete timeout: got %+v", to)
 	}
 }

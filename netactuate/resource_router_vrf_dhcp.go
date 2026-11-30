@@ -247,8 +247,11 @@ func resourceRouterVRFDHCPRead(ctx context.Context, d *schema.ResourceData, m in
 
 	dhcpConfig, err := c.GetRouterVRFDHCP(routerID, vrfID)
 	if err != nil {
-		d.SetId("")
-		return nil
+		if gona.IsV3NotFound(err) {
+			d.SetId("")
+			return nil
+		}
+		return diag.FromErr(err)
 	}
 
 	var diags diag.Diagnostics
@@ -320,20 +323,29 @@ func resourceRouterVRFDHCPDelete(ctx context.Context, d *schema.ResourceData, m 
 
 	_, err = c.GetRouter(routerID)
 	if err != nil {
-		d.SetId("")
-		return nil
+		if gona.IsV3NotFound(err) {
+			d.SetId("")
+			return nil
+		}
+		return diag.FromErr(err)
 	}
 
 	_, err = c.GetRouterVRF(routerID, vrfID)
 	if err != nil {
-		d.SetId("")
-		return nil
+		if gona.IsV3NotFound(err) {
+			d.SetId("")
+			return nil
+		}
+		return diag.FromErr(err)
 	}
 
 	dhcpConfig, err := c.GetRouterVRFDHCP(routerID, vrfID)
 	if err != nil {
-		d.SetId("")
-		return nil
+		if gona.IsV3NotFound(err) {
+			d.SetId("")
+			return nil
+		}
+		return diag.FromErr(err)
 	}
 
 	disableRequest := gona.UpdateRouterVRFDHCPRequest{

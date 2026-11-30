@@ -9,6 +9,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
+	"github.com/netactuate/gona/gona"
 )
 
 func resourceTagAssignment() *schema.Resource {
@@ -50,7 +51,7 @@ func resourceTagAssignmentCreate(ctx context.Context, d *schema.ResourceData, m 
 	resourceName := d.Get("resource_name").(string)
 	identifier := d.Get("identifier").(int)
 
-	if err := c.AssignTagResource(tagID, resourceName, identifier); err != nil {
+	if err := c.AssignTagResource(tagID, resourceName, identifier); err != nil && !tagAlreadyAssigned(err) {
 		return diag.FromErr(err)
 	}
 
@@ -86,7 +87,7 @@ func resourceTagAssignmentDelete(ctx context.Context, d *schema.ResourceData, m 
 	resourceName := d.Get("resource_name").(string)
 	identifier := d.Get("identifier").(int)
 
-	if err := c.RemoveTagResource(tagID, resourceName, identifier); err != nil {
+	if err := c.RemoveTagResource(tagID, resourceName, identifier); err != nil && !tagAlreadyRemoved(err) {
 		return diag.FromErr(err)
 	}
 
@@ -124,4 +125,16 @@ func resourceTagAssignmentImport(ctx context.Context, d *schema.ResourceData, m 
 
 func tagAssignmentID(tagID int, resourceName string, identifier int) string {
 	return fmt.Sprintf("%d/%s/%d", tagID, resourceName, identifier)
+}
+
+func tagAlreadyAssigned(err error) bool {
+	return strings.Contains(err.Error(), "This resource is already assigned to this tag")
+}
+
+func tagAlreadyRemoved(err error) bool {
+	msg := err.Error()
+	return strings.Contains(msg, "This resource is not assigned to this project") ||
+		strings.Contains(msg, "Tag could not be found.") ||
+		strings.Contains(msg, "The identifier must be a valid mbpkgid") ||
+		gona.IsNotFound(err)
 }

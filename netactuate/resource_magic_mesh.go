@@ -130,7 +130,7 @@ func resourceMagicMeshDelete(ctx context.Context, d *schema.ResourceData, m inte
 	}
 
 	err = c.DeleteMagicMesh(meshID)
-	if err != nil {
+	if err != nil && !gona.IsV3NotFound(err) {
 		return diag.FromErr(err)
 	}
 

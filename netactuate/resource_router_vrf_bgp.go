@@ -8,6 +8,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
 	"github.com/netactuate/gona/gona"
 )
 
@@ -36,10 +37,18 @@ func resourceRouterVRFBGP() *schema.Resource {
 				Required:    true,
 				Description: "Your local ASN for BGP. Must be between 1 and 4294967294.",
 			},
+			"bgp_router_id": {
+				Type:         schema.TypeString,
+				Optional:     true,
+				Computed:     true,
+				ValidateFunc: validation.IsIPv4Address,
+				Description:  "The VRF's BGP router ID, an IPv4 address; a loopback address on the router is recommended. Changing it resets every BGP session in the VRF. When unset, Terraform keeps the current router ID; a VRF with no router ID and no neighbors gets the router's loopback address, or else its public address. On a MagicMesh member's default VRF it must be the loopback address or the current router ID.",
+			},
 			"networks": {
-				Type:        schema.TypeList,
-				Required:    true,
-				Description: "The list of networks to announce over your BGP sessions.",
+				Type:             schema.TypeList,
+				Required:         true,
+				DiffSuppressFunc: suppressRouterVRFBGPNetworksOrderDiff,
+				Description:      "The list of networks to announce over your BGP sessions.",
 				Elem: &schema.Resource{
 					Schema: map[string]*schema.Schema{
 						"subnet": {
@@ -92,6 +101,12 @@ func resourceRouterVRFBGPRead(ctx context.Context, d *schema.ResourceData, m int
 		setValue("local_asn", *bgpConfig.LocalAsn, d, &diags)
 	}
 
+	bgpRouterID := ""
+	if bgpConfig.BGPRouterID != nil {
+		bgpRouterID = *bgpConfig.BGPRouterID
+	}
+	setValue("bgp_router_id", bgpRouterID, d, &diags)
+
 	if len(bgpConfig.Networks) > 0 {
 		networks := make([]map[string]interface{}, len(bgpConfig.Networks))
 		for i, network := range bgpConfig.Networks {
@@ -137,6 +152,11 @@ func resourceRouterVRFBGPUpdate(ctx context.Context, d *schema.ResourceData, m i
 		updateRequest.Networks = networks
 	}
 
+	if inConfig(d, "bgp_router_id") {
+		bgpRouterID := d.Get("bgp_router_id").(string)
+		updateRequest.BGPRouterID = &bgpRouterID
+	}
+
 	_, err = c.UpdateRouterVRFBGP(routerID, vrfID, updateRequest)
 	if err != nil {
 		return diag.FromErr(err)
@@ -162,6 +182,37 @@ func resourceRouterVRFBGPImport(ctx context.Context, d *schema.ResourceData, m i
 	d.Set("vrf_id", vrfID)
 
 	return []*schema.ResourceData{d}, nil
+}
+
+// suppressRouterVRFBGPNetworksOrderDiff suppresses a networks diff when only the
+// order differs.
+func suppressRouterVRFBGPNetworksOrderDiff(_, _, _ string, d *schema.ResourceData) bool {
+	o, n := d.GetChange("networks")
+	oldList, _ := o.([]interface{})
+	newList, _ := n.([]interface{})
+	if len(oldList) == 0 || len(oldList) != len(newList) {
+		return false
+	}
+
+	counts := make(map[string]int, len(oldList))
+	for _, v := range oldList {
+		counts[routerVRFBGPNetworkSubnet(v)]++
+	}
+	for _, v := range newList {
+		subnet := routerVRFBGPNetworkSubnet(v)
+		if counts[subnet] == 0 {
+			return false
+		}
+		counts[subnet]--
+	}
+
+	return true
+}
+
+func routerVRFBGPNetworkSubnet(v interface{}) string {
+	network, _ := v.(map[string]interface{})
+	subnet, _ := network["subnet"].(string)
+	return subnet
 }
 
 func parseRouterVRFBGPImportID(id string) (int, int, error) {

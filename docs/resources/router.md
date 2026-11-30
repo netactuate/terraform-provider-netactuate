@@ -14,6 +14,10 @@ Beta. The cloud router family is in beta: behaviour and schema may change. Manag
 
 ```terraform
 resource "netactuate_router" "example" {
+  name        = "edge"
+  description = "Edge router"
+  location    = "SJC"
+  plan        = "VR2x2x25"
 }
 ```
 
@@ -26,8 +30,8 @@ resource "netactuate_router" "example" {
 - `location` (String) The location to create the cloud router.
 - `location_id` (Number) The id of the location to create the cloud router in.
 - `name` (String) Name your cloud router whatever you wish.
-- `package_id` (Number) The id of the package for the server which backs your cloud router.
-- `plan` (String) Plan/package name for the cloud router (e.g. "VR2x2x25"). Resolved to package_id on create.
+- `package_id` (Number) The id of the package for the server which backs your cloud router. On an imported router, plan and package_id stay unset in state and changes to them are ignored.
+- `plan` (String) Plan/package name for the cloud router (e.g. "VR2x2x25"). Resolved to package_id on create. On an imported router, plan and package_id stay unset in state and changes to them are ignored.
 - `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))
 
 ### Read-Only
@@ -58,5 +62,6 @@ Import is supported using the following syntax:
 The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
 
 ```shell
+# With an import block, generated config (terraform plan -generate-config-out) writes both location and location_id and neither plan nor package_id: keep one of location/location_id and add plan or package_id before planning.
 terraform import netactuate_router.example 12345
 ```

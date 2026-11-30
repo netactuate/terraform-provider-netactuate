@@ -30,6 +30,27 @@ func resourceRouterIPSec() *schema.Resource {
 				Default:     true,
 				Description: "Auto-reconnect on peer loss.",
 			},
+			"ike_dead_peer_detection_action": {
+				Type:             schema.TypeString,
+				Optional:         true,
+				Computed:         true,
+				ValidateDiagFunc: validation.ToDiagFunc(validation.StringInSlice([]string{"clear", "hold", "restart"}, false)),
+				Description:      "IKE dead peer detection action: `clear`, `hold` or `restart`. When unset, Terraform keeps the router's current setting (`clear` by default).",
+			},
+			"ike_dead_peer_detection_interval": {
+				Type:             schema.TypeInt,
+				Optional:         true,
+				Computed:         true,
+				ValidateDiagFunc: validation.ToDiagFunc(validation.IntBetween(1, 86400)),
+				Description:      "IKE dead peer detection interval in seconds (1-86400). When unset, Terraform keeps the router's current setting (30 by default).",
+			},
+			"ike_dead_peer_detection_timeout": {
+				Type:             schema.TypeInt,
+				Optional:         true,
+				Computed:         true,
+				ValidateDiagFunc: validation.ToDiagFunc(validation.IntBetween(1, 86400)),
+				Description:      "IKE dead peer detection timeout in seconds (1-86400). When unset, Terraform keeps the router's current setting (120 by default).",
+			},
 			"ike_key_exchange_version": {
 				Type:             schema.TypeInt,
 				Optional:         true,
@@ -113,6 +134,32 @@ func buildIPSecConfigRequest(d *schema.ResourceData) gona.UpdateRouterIPSecConfi
 	}
 }
 
+// routerIPSecDeadPeerDetection returns the dead peer detection to send: the
+// configured values, else the router's current setting.
+func routerIPSecDeadPeerDetection(d *schema.ResourceData, current *gona.RouterIPSecDeadPeerDetection) *gona.RouterIPSecDeadPeerDetection {
+	action := inConfig(d, "ike_dead_peer_detection_action")
+	interval := inConfig(d, "ike_dead_peer_detection_interval")
+	timeout := inConfig(d, "ike_dead_peer_detection_timeout")
+	if !action && !interval && !timeout {
+		return current
+	}
+
+	dpd := gona.RouterIPSecDeadPeerDetection{Action: "clear", Interval: 30, Timeout: 120}
+	if current != nil {
+		dpd = *current
+	}
+	if action {
+		dpd.Action = d.Get("ike_dead_peer_detection_action").(string)
+	}
+	if interval {
+		dpd.Interval = d.Get("ike_dead_peer_detection_interval").(int)
+	}
+	if timeout {
+		dpd.Timeout = d.Get("ike_dead_peer_detection_timeout").(int)
+	}
+	return &dpd
+}
+
 func resourceRouterIPSecCreate(ctx context.Context, d *schema.ResourceData, m interface{}) diag.Diagnostics {
 	c := m.(*ProviderClients).V3
 
@@ -121,7 +168,13 @@ func resourceRouterIPSecCreate(ctx context.Context, d *schema.ResourceData, m in
 	unlock := lockRouter(routerID)
 	defer unlock()
 
+	current, err := c.GetRouterIPSecConfig(routerID)
+	if err != nil {
+		return diag.FromErr(err)
+	}
+
 	req := buildIPSecConfigRequest(d)
+	req.IKEGroup.DeadPeerDetection = routerIPSecDeadPeerDetection(d, current.IKEGroup.DeadPeerDetection)
 	if err := c.UpdateRouterIPSecConfig(routerID, req); err != nil {
 		return diag.FromErr(err)
 	}
@@ -152,6 +205,11 @@ func resourceRouterIPSecRead(ctx context.Context, d *schema.ResourceData, m inte
 
 	setValue("router_id", routerID, d, &diags)
 	setValue("ike_do_auto_renegotiation", config.IKEGroup.DoAutoRenegotiation, d, &diags)
+	if dpd := config.IKEGroup.DeadPeerDetection; dpd != nil {
+		setValue("ike_dead_peer_detection_action", dpd.Action, d, &diags)
+		setValue("ike_dead_peer_detection_interval", dpd.Interval, d, &diags)
+		setValue("ike_dead_peer_detection_timeout", dpd.Timeout, d, &diags)
+	}
 	setValue("ike_key_exchange_version", config.IKEGroup.KeyExchangeVersion, d, &diags)
 	setValue("ike_lifetime_seconds", config.IKEGroup.LifetimeSeconds, d, &diags)
 	setValue("ike_dh_group_number", config.IKEGroup.DHGroupNumber, d, &diags)
@@ -176,7 +234,13 @@ func resourceRouterIPSecUpdate(ctx context.Context, d *schema.ResourceData, m in
 	unlock := lockRouter(routerID)
 	defer unlock()
 
+	current, err := c.GetRouterIPSecConfig(routerID)
+	if err != nil {
+		return diag.FromErr(err)
+	}
+
 	req := buildIPSecConfigRequest(d)
+	req.IKEGroup.DeadPeerDetection = routerIPSecDeadPeerDetection(d, current.IKEGroup.DeadPeerDetection)
 	if err := c.UpdateRouterIPSecConfig(routerID, req); err != nil {
 		return diag.FromErr(err)
 	}

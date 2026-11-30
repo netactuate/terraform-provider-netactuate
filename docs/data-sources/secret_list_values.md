@@ -28,7 +28,7 @@ data "netactuate_secret_list_values" "example" {
 ### Read-Only
 
 - `id` (String) The ID of this resource.
-- `values` (List of Object) List of values in the secret list (see [below for nested schema](#nestedatt--values))
+- `values` (List of Object, Sensitive) List of values in the secret list (see [below for nested schema](#nestedatt--values))
 
 <a id="nestedatt--values"></a>
 ### Nested Schema for `values`

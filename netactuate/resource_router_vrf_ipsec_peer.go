@@ -6,6 +6,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
@@ -14,7 +15,7 @@ import (
 
 func resourceRouterVRFIPSecPeer() *schema.Resource {
 	return &schema.Resource{
-		Description:   "Beta. The cloud router family is in beta: behaviour and schema may change. Manages an IPsec peer in a cloud router VRF.",
+		Description:   "Beta. The cloud router family is in beta: behaviour and schema may change. Manages an IPsec peer in a cloud router VRF. Its delete waits for the BGP neighbours, static routes and NAT rules that use it to be destroyed, and fails naming any that remain. Give those `depends_on` to it so Terraform deletes them first.",
 		CreateContext: resourceRouterVRFIPSecPeerCreate,
 		ReadContext:   resourceRouterVRFIPSecPeerRead,
 		UpdateContext: resourceRouterVRFIPSecPeerUpdate,
@@ -29,6 +30,11 @@ func resourceRouterVRFIPSecPeer() *schema.Resource {
 			return nil
 		},
 		Schema: map[string]*schema.Schema{
+			"force_destroy": {
+				Type:        schema.TypeBool,
+				Optional:    true,
+				Description: "Delete the BGP neighbours, static routes and NAT rules that use this IPsec peer along with it, instead of waiting for them to be destroyed. Use it for ones made outside this configuration; any this configuration manages are recreated on the next apply.",
+			},
 			"router_id": {
 				Type:        schema.TypeInt,
 				Required:    true,
@@ -204,6 +210,10 @@ func resourceRouterVRFIPSecPeerRead(ctx context.Context, d *schema.ResourceData,
 func resourceRouterVRFIPSecPeerUpdate(ctx context.Context, d *schema.ResourceData, m interface{}) diag.Diagnostics {
 	c := m.(*ProviderClients).V3
 
+	if !d.HasChangeExcept("force_destroy") {
+		return nil
+	}
+
 	routerID, vrfID, peerID, err := parseRouterVRFIPSecPeerImportID(d.Id())
 	if err != nil {
 		return diag.FromErr(err)
@@ -230,14 +240,22 @@ func resourceRouterVRFIPSecPeerDelete(ctx context.Context, d *schema.ResourceDat
 		return diag.FromErr(err)
 	}
 
-	unlock := lockRouter(routerID)
-	defer unlock()
-
-	err = c.DeleteRouterVRFIPSecPeer(routerID, vrfID, peerID)
+	force := d.Get("force_destroy").(bool)
+	err = deleteRouterLink(ctx, routerLinkDelete{
+		routerID: routerID,
+		what:     fmt.Sprintf("IPsec peer %d on router %d VRF %d", peerID, routerID, vrfID),
+		impact: func() (*gona.RouterLinkDeleteImpact, error) {
+			return c.GetRouterVRFIPSecPeerDeleteImpact(routerID, vrfID, peerID)
+		},
+		del: func() error {
+			if force {
+				return c.DeleteRouterVRFIPSecPeerCascade(routerID, vrfID, peerID)
+			}
+			return c.DeleteRouterVRFIPSecPeer(routerID, vrfID, peerID)
+		},
+		force: force,
+	}, lockRouter, time.Now().Add(d.Timeout(schema.TimeoutDelete)))
 	if err != nil {
-		if gona.IsV3NotFound(err) {
-			return nil
-		}
 		return diag.FromErr(err)
 	}
 

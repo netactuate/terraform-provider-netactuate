@@ -39,7 +39,7 @@ resource "netactuate_firewall_rule" "example" {
 - `destination_port_start` (Number) Start of destination port range
 - `direction` (String) Traffic direction (always IN per backend)
 - `icmp_type` (String) ICMP type (echo-request or echo-reply), only when protocol is icmp
-- `protocol` (String) Protocol to match (tcp, udp, or icmp)
+- `protocol` (String) Protocol to match: tcp, udp, sctp, icmp, or a protocol number from 1 to 255, such as 47 for GRE. Ports are matched only for tcp, udp and sctp.
 - `rule_priority` (Number) Rule priority (auto-assigned if not set)
 - `source_net` (List of String) Source CIDRs to match
 - `source_port_end` (Number) End of source port range
@@ -58,5 +58,6 @@ Import is supported using the following syntax:
 The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
 
 ```shell
-terraform import netactuate_firewall_rule.example 12345
+# <firewall_set_id>/<rule_id>. Rule IDs change whenever the set is published; take the current one from netactuate_firewall_rules.
+terraform import netactuate_firewall_rule.example 12345/67890
 ```

@@ -21,7 +21,30 @@ settings.
 export NETACTUATE_API_KEY="..."
 ```
 
-Set it in the provider block instead when a configuration manages more than one account.
+Set it in the provider block instead when a configuration manages more than one account. Set
+`use_header = true` to send the key in the `X-API-Key` header instead of the URL.
+
+### Federation (Google)
+
+On Google Cloud, the provider can authenticate with the machine's service account instead of an
+API key, so no NetActuate credential is stored. It gets a Google ID token from the GCE metadata
+server, exchanges it for an API token that lasts at most an hour, and renews it as needed:
+
+```terraform
+provider "netactuate" {
+  federation {
+    audience = "https://vapi2.netactuate.com/api/iam/federation/<public_id>"
+  }
+}
+```
+
+Or set only `NETACTUATE_FEDERATION_AUDIENCE`. The audience comes from a federated identity, which
+trusts the service account and sets what its tokens may do; create it with
+`netactuate_iam_federated_identity` and the account owner's API key, in a separate configuration.
+Off Google Cloud, set `token_file` (or `NETACTUATE_FEDERATION_TOKEN_FILE`) to a file holding a
+Google ID token or a JWT signed by the service account; the provider reads it again at each
+renewal; the audience is then optional. Federation cannot be combined with an API key, and always
+sends its token in the `X-API-Key` header.
 
 ## Example Usage
 
@@ -54,3 +77,14 @@ some operations depend on platform work still in progress. The rest of the provi
 - `api_key` (String, Sensitive) NetActuate API key. This may also be set with the NETACTUATE_API_KEY environment variable.
 - `api_url` (String) Base URL for the vAPI2 endpoint. Leave unset to use the NetActuate production API.
 - `api_url_v3` (String) Base URL for the vAPI3 endpoint. Defaults to https://vapi3.netactuate.com
+- `federation` (Block List, Max: 1) Authenticate with a Google identity instead of an API key: the provider exchanges a Google token for a short-lived API token, sent in the X-API-Key header, and renews it as needed. Also enabled by NETACTUATE_FEDERATION_AUDIENCE or NETACTUATE_FEDERATION_TOKEN_FILE. Cannot be combined with an API key (see [below for nested schema](#nestedblock--federation))
+- `use_header` (Boolean) Send the API key in the X-API-Key header instead of the key query parameter
+
+<a id="nestedblock--federation"></a>
+### Nested Schema for `federation`
+
+Optional:
+
+- `audience` (String) The federated identity's audience, needed to get a token from the GCE metadata server. Defaults to NETACTUATE_FEDERATION_AUDIENCE
+- `token_command` (List of String) Command and arguments, run without a shell before every exchange, that print a Google ID token or a newly signed service account JWT on standard output. It gets the audience in NETACTUATE_FEDERATION_AUDIENCE (empty when no audience is set) and must finish within 30 seconds
+- `token_file` (String) File holding a Google ID token or a service account JWT, read again at each renewal. Defaults to NETACTUATE_FEDERATION_TOKEN_FILE; without it, the token comes from the GCE metadata server

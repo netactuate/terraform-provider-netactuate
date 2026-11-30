@@ -3,10 +3,12 @@ package netactuate
 import (
 	"context"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+	"github.com/netactuate/gona/gona"
 )
 
 func resourceBGPSessions() *schema.Resource {
@@ -16,6 +18,9 @@ func resourceBGPSessions() *schema.Resource {
 		DeleteContext: resourceBGPSessionDelete,
 		Importer: &schema.ResourceImporter{
 			StateContext: schema.ImportStatePassthroughContext,
+		},
+		Timeouts: &schema.ResourceTimeout{
+			Delete: schema.DefaultTimeout(10 * time.Minute),
 		},
 		Schema: map[string]*schema.Schema{
 			"mbpkgid": {
@@ -67,7 +72,7 @@ func resourceBGPSessionRead(ctx context.Context, d *schema.ResourceData, m inter
 	}
 
 	sessions, err := c.GetBGPSessions(mbPkgID)
-	if err != nil {
+	if err != nil && !gona.IsNotFound(err) {
 		return diag.FromErr(err)
 	}
 	if len(sessions) == 0 {
@@ -110,12 +115,15 @@ func resourceBGPSessionDelete(ctx context.Context, d *schema.ResourceData, m int
 	}
 
 	sessions, err := c.GetBGPSessions(mbPkgID)
+	if gona.IsNotFound(err) {
+		return nil
+	}
 	if err != nil {
 		return diag.FromErr(err)
 	}
 
 	for _, s := range sessions {
-		if err := c.DeleteBGPSession(s.ID); err != nil {
+		if err := c.DeleteBGPSession(s.ID); err != nil && !gona.IsNotFound(err) && !bgpSessionJobPending(err) {
 			return diag.Errorf("failed to delete BGP session %d: %s", s.ID, err)
 		}
 	}
@@ -123,13 +131,13 @@ func resourceBGPSessionDelete(ctx context.Context, d *schema.ResourceData, m int
 	// BGP teardown isn't instant -- poll until the sessions actually clear
 	// so a ForceNew recreate (group_id, ipv6, or redundant changing) doesn't
 	// collide with a session still winding down.
-	const (
-		bgpDeleteTimeout  = 2 * time.Minute
-		bgpDeletePollWait = 5 * time.Second
-	)
-	deadline := time.Now().Add(bgpDeleteTimeout)
+	const bgpDeletePollWait = 5 * time.Second
+	deadline := time.Now().Add(d.Timeout(schema.TimeoutDelete))
 	for {
 		remaining, err := c.GetBGPSessions(mbPkgID)
+		if gona.IsNotFound(err) {
+			return nil
+		}
 		if err != nil {
 			return diag.FromErr(err)
 		}
@@ -141,4 +149,8 @@ func resourceBGPSessionDelete(ctx context.Context, d *schema.ResourceData, m int
 		}
 		time.Sleep(bgpDeletePollWait)
 	}
+}
+
+func bgpSessionJobPending(err error) bool {
+	return strings.Contains(err.Error(), "The session has an active control job pending.")
 }
