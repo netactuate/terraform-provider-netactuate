@@ -18,7 +18,7 @@ func testAccDrop1ClusterID(t *testing.T) int {
 	return testAccEnvInt(t, "NETACTUATE_ACC_NKE_CLUSTER_ID")
 }
 func testAccDrop1PoolConfig(clusterID, packageID int, name string) string {
-	return fmt.Sprintf(`
+	return testAccProviderConfig() + fmt.Sprintf(`
 resource "netactuate_nke_node_pool" "test" {
  cluster_id = %d
  name = %q
@@ -114,7 +114,7 @@ func TestAccNetactuateNKENodePool_OutOfBandDeleteIdempotent(t *testing.T) {
 	}})
 }
 func testAccDrop1AutoscalerConfig(clusterID int, expander string) string {
-	return fmt.Sprintf(`
+	return testAccProviderConfig() + fmt.Sprintf(`
 resource "netactuate_nke_autoscaler_addon" "test" {
  cluster_id = %d
  config {
