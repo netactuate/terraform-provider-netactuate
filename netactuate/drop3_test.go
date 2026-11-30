@@ -501,3 +501,36 @@ func TestDrop3ServerAttachmentSubnetPlan(t *testing.T) {
 		})
 	}
 }
+
+// Q78 (review row Q59a-65e): an explicit subnet_id = 0 is refused at plan
+// time with a message that says to omit it; omitted and positive values pass.
+func TestDrop3ServerAttachmentSubnetZeroRefused(t *testing.T) {
+	r := resourceVPCServerAttachment()
+	ds := r.Validate(terraform.NewResourceConfigRaw(map[string]interface{}{"vpc_id": 1, "mbpkgid": 2, "subnet_id": 0}))
+	if !ds.HasError() {
+		t.Fatal("subnet_id = 0 accepted")
+	}
+	msg := fmt.Sprint(ds)
+	if !strings.Contains(msg, "positive subnet id") || !strings.Contains(msg, "omit subnet_id") {
+		t.Fatalf("unclear message: %s", msg)
+	}
+	for name, cfg := range map[string]map[string]interface{}{
+		"omitted":  {"vpc_id": 1, "mbpkgid": 2},
+		"positive": {"vpc_id": 1, "mbpkgid": 2, "subnet_id": 7},
+	} {
+		if ds := r.Validate(terraform.NewResourceConfigRaw(cfg)); ds.HasError() {
+			t.Fatalf("%s subnet_id refused: %v", name, ds)
+		}
+	}
+	// Omitted stays stable against a state holding the API-reported subnet.
+	state := &terraform.InstanceState{ID: "1/2", Attributes: map[string]string{
+		"id": "1/2", "vpc_id": "1", "mbpkgid": "2", "subnet_id": "7", "nic_id": "11", "state": "attached", "address": "10.0.0.4", "membership": "attached",
+	}}
+	diff, err := r.Diff(context.Background(), state, terraform.NewResourceConfigRaw(map[string]interface{}{"vpc_id": 1, "mbpkgid": 2}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff != nil && !diff.Empty() {
+		t.Fatalf("omitted subnet_id planned a change: %#v", diff)
+	}
+}

@@ -31,7 +31,7 @@ resource "netactuate_vpc_server_attachment" "example" {
 
 ### Optional
 
-- `subnet_id` (Number) Subnet to attach to. Omit for the VPC default subnet; the subnet the API reports is kept in state, and only a configured value that differs replaces the attachment.
+- `subnet_id` (Number) Subnet to attach to, a positive subnet id. Omit for the VPC default subnet; the subnet the API reports is kept in state, and only a configured value that differs replaces the attachment. 0 is refused.
 
 ### Read-Only
 

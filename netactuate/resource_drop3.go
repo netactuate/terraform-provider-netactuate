@@ -296,8 +296,18 @@ func drop3SubnetDelete(ctx context.Context, d *schema.ResourceData, m interface{
 	}
 	return drop3DeleteResult(d, drop3WaitSubnet(ctx, d, c, v, id, true))
 }
+
+// drop3ValidateSubnetID refuses an explicit subnet_id below 1. The API reports
+// the resolved default subnet id, so a configured 0 would plan a replacement
+// on every run; omitting the field is how the default subnet is chosen.
+func drop3ValidateSubnetID(v interface{}, k string) ([]string, []error) {
+	if n, ok := v.(int); ok && n < 1 {
+		return nil, []error{fmt.Errorf("%s must be a positive subnet id, got %d; omit %s to attach to the VPC default subnet", k, n, k)}
+	}
+	return nil, nil
+}
 func resourceVPCServerAttachment() *schema.Resource {
-	return &schema.Resource{CreateContext: drop3ServerCreate, ReadContext: drop3ServerRead, DeleteContext: drop3ServerDelete, Timeouts: drop2Timeouts(), Importer: &schema.ResourceImporter{StateContext: drop2Import("vpc_id", true, false)}, Schema: map[string]*schema.Schema{"vpc_id": drop2IDSchema(), "mbpkgid": drop2IDSchema(), "subnet_id": {Type: schema.TypeInt, Optional: true, Computed: true, ForceNew: true, ValidateFunc: validation.IntAtLeast(0), Description: "Subnet to attach to. Omit for the VPC default subnet; the subnet the API reports is kept in state, and only a configured value that differs replaces the attachment."}, "nic_id": drop3Computed(schema.TypeInt), "state": drop3Computed(schema.TypeString), "address": drop3Computed(schema.TypeString), "membership": drop3Computed(schema.TypeString)}}
+	return &schema.Resource{CreateContext: drop3ServerCreate, ReadContext: drop3ServerRead, DeleteContext: drop3ServerDelete, Timeouts: drop2Timeouts(), Importer: &schema.ResourceImporter{StateContext: drop2Import("vpc_id", true, false)}, Schema: map[string]*schema.Schema{"vpc_id": drop2IDSchema(), "mbpkgid": drop2IDSchema(), "subnet_id": {Type: schema.TypeInt, Optional: true, Computed: true, ForceNew: true, ValidateFunc: drop3ValidateSubnetID, Description: "Subnet to attach to, a positive subnet id. Omit for the VPC default subnet; the subnet the API reports is kept in state, and only a configured value that differs replaces the attachment. 0 is refused."}, "nic_id": drop3Computed(schema.TypeInt), "state": drop3Computed(schema.TypeString), "address": drop3Computed(schema.TypeString), "membership": drop3Computed(schema.TypeString)}}
 }
 func drop3ServerValues(r *gona.VPCServer) map[string]interface{} {
 	return map[string]interface{}{"mbpkgid": r.MBPkgID, "subnet_id": r.SubnetID, "nic_id": r.NICID, "state": r.State, "address": r.Address, "membership": r.Membership}
