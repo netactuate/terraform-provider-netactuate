@@ -86,7 +86,7 @@ func TestAccNetactuateNKENodePool_lifecycle(t *testing.T) {
 	create := testAccDrop1PoolConfig(clusterID, packageID, name)
 	update := testAccDrop1PoolConfig(clusterID, packageID, name+"-updated")
 	resource.Test(t, resource.TestCase{PreCheck: func() { testAccPreCheck(t, "NETACTUATE_ACC_NKE_CLUSTER_ID", "NETACTUATE_ACC_PACKAGE_ID") }, ProviderFactories: testAccProviderFactories, CheckDestroy: testAccDrop1CheckDestroy, Steps: []resource.TestStep{
-		{Config: create, Check: resource.ComposeTestCheckFunc(testAccTrackFromState("netactuate_nke_node_pool", "netactuate_nke_node_pool.test"), testAccDrop1CheckPool(name))},
+		{Config: create, Check: resource.ComposeTestCheckFunc(testAccDrop1CheckPool(name))},
 		{Config: update, Check: testAccDrop1CheckPool(name + "-updated")},
 		{ResourceName: "netactuate_nke_node_pool.test", ImportState: true, ImportStateVerify: true},
 		{Config: update, PlanOnly: true, ExpectNonEmptyPlan: false},
@@ -97,7 +97,7 @@ func TestAccNetactuateNKENodePool_OutOfBandDeleteIdempotent(t *testing.T) {
 	packageID := testAccEnvInt(t, "NETACTUATE_ACC_PACKAGE_ID")
 	name := testAccName("nah-oob")
 	resource.Test(t, resource.TestCase{PreCheck: func() { testAccPreCheck(t, "NETACTUATE_ACC_NKE_CLUSTER_ID", "NETACTUATE_ACC_PACKAGE_ID") }, ProviderFactories: testAccProviderFactories, CheckDestroy: testAccDrop1CheckDestroy, Steps: []resource.TestStep{
-		{Config: testAccDrop1PoolConfig(clusterID, packageID, name), Check: resource.ComposeTestCheckFunc(testAccTrackFromState("netactuate_nke_node_pool", "netactuate_nke_node_pool.test"), testAccDrop1CheckPool(name))},
+		{Config: testAccDrop1PoolConfig(clusterID, packageID, name), Check: resource.ComposeTestCheckFunc(testAccDrop1CheckPool(name))},
 		{PreConfig: func() {
 			pools, err := testAccClients().V3.ListNKENodePools(clusterID)
 			if err != nil {
