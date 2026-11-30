@@ -134,15 +134,23 @@ func applyNKENodePool(ctx context.Context, d *schema.ResourceData, m interface{}
 	}
 	if (created && nkePoolDesiredConfigured(d)) || (!created && d.HasChange("desired_nodes")) {
 		desired := d.Get("desired_nodes").(int)
-		current, e := c.GetNKENodePool(clusterID, id)
-		if e != nil {
-			return diag.FromErr(e)
-		}
 		// PUT size only records the target: the platform adds nodes to reach a
 		// higher target but never picks nodes to drop. A lower target is reached
 		// through the per-node remove route, which also lowers the pool target.
-		if !created && current.Nodes.Total > desired {
-			if e = removeNKEPoolNodes(c, clusterID, id, current.Nodes.Total-desired); e != nil {
+		// The decrease is counted from nodes not already scheduled for deletion:
+		// the pool's nodes.total still counts them, and its nodes.deleting is
+		// updated by the platform later, not by the remove call, so neither can
+		// size a retry or a second lower target while earlier deletes are pending.
+		active := -1
+		if !created {
+			ids, e := nkePoolActiveNodeIDs(c, clusterID, id)
+			if e != nil {
+				return diag.FromErr(e)
+			}
+			active = len(ids)
+		}
+		if active > desired {
+			if e := removeNKEPoolNodes(c, clusterID, id, active-desired); e != nil {
 				return diag.FromErr(e)
 			}
 		} else if err = c.SetNKENodePoolSize(clusterID, id, desired); err != nil {
@@ -313,17 +321,10 @@ func nkePoolBlockFieldConfigured(d *schema.ResourceData, key string) bool {
 // first, or of every node when count is negative. Nodes already scheduled for
 // deletion are skipped.
 func removeNKEPoolNodes(c *gona.V3Client, clusterID, poolID, count int) error {
-	nodes, err := c.ListNKEWorkerNodes(clusterID)
+	ids, err := nkePoolActiveNodeIDs(c, clusterID, poolID)
 	if err != nil {
 		return err
 	}
-	var ids []int
-	for _, node := range nodes {
-		if node.PoolID == poolID && !node.DeleteScheduled {
-			ids = append(ids, node.WorkerNodeID)
-		}
-	}
-	sort.Sort(sort.Reverse(sort.IntSlice(ids)))
 	if count >= 0 && count < len(ids) {
 		ids = ids[:count]
 	}
@@ -333,4 +334,21 @@ func removeNKEPoolNodes(c *gona.V3Client, clusterID, poolID, count int) error {
 		}
 	}
 	return nil
+}
+
+// nkePoolActiveNodeIDs lists the pool's worker nodes that are not scheduled
+// for deletion, newest first.
+func nkePoolActiveNodeIDs(c *gona.V3Client, clusterID, poolID int) ([]int, error) {
+	nodes, err := c.ListNKEWorkerNodes(clusterID)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int
+	for _, node := range nodes {
+		if node.PoolID == poolID && !node.DeleteScheduled {
+			ids = append(ids, node.WorkerNodeID)
+		}
+	}
+	sort.Sort(sort.Reverse(sort.IntSlice(ids)))
+	return ids, nil
 }
