@@ -9,6 +9,8 @@ description: |-
 
 Manages public and private NKE API endpoint settings.
 
+The private endpoint (`private_endpoint_enabled = true`) applies to clusters created with `network_mode = "vpc"` only. For an edge cluster or an `edge-with-vpc` cluster the API refuses it with 400 "A private API endpoint is available only for clusters in a VPC"; the public endpoint setting works on every cluster.
+
 Requires vapi3 permission `nke.cluster.manage` for writes, `nke.cluster.read` for reads. vapi3 flag: `enable-nke-api-access` and `enable-nke-private-endpoint`.
 
 Create and update PATCH the API and wait until `state` is no longer `applying` and `private_endpoint_state` is no longer `provisioning`. Destroy restores public access and disables the private endpoint.

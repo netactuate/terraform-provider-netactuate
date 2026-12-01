@@ -115,7 +115,10 @@ resource "netactuate_nke_cluster" "test" {
  maximum_nodes = 1
 `, name, testAccEnvString(t, "NETACTUATE_ACC_NKE_VERSION"), location, testAccEnvString(t, "NETACTUATE_ACC_PLAN"), testAccEnvInt(t, "NETACTUATE_ACC_CONTRACT_ID"))
 		if kind == "nke_cluster_api_access" {
-			config += "  network_mode = \"edge-with-vpc\"\n  vpc_id = netactuate_vpc.test.vpc_id\n"
+			// vapi3 offers the private endpoint only to clusters whose VPC is cluster_tcp.vpc__vpc_id,
+			// which is network_mode "vpc". An edge-with-vpc cluster keeps its VPC in
+			// vpc__vpc_id__edgePrivate and gets 400 "available only for clusters in a VPC".
+			config += "  network_mode = \"vpc\"\n  vpc_id = netactuate_vpc.test.vpc_id\n"
 		}
 		if kind == "nke_cluster_private_network" {
 			// The retrofit has no detach, so the VPC stays held until the cluster is gone:
@@ -243,6 +246,7 @@ func drop2AccRun(t *testing.T, kind string, oob, named bool) {
 	address := "netactuate_" + kind + ".test"
 	savedID := ""
 	clusterID := 0
+	platformSeen := false
 	check := func(s *terraform.State) error {
 		rs := s.RootModule().Resources[address]
 		if rs == nil || rs.Primary.ID == "" {
@@ -293,18 +297,9 @@ func drop2AccRun(t *testing.T, kind string, oob, named bool) {
 				t.Logf("SKIP platform row sub-check: no platform rows on cluster %d after 5m (%v); eng1 applier wrote no applied networks", clusterID, err)
 				return nil
 			}
-			ds := s.RootModule().Resources["data.netactuate_nke_cluster_api_allow_list.test"]
-			found := false
-			if ds != nil {
-				for k, v := range ds.Primary.Attributes {
-					if strings.HasSuffix(k, ".is_platform") && v == "true" {
-						found = true
-					}
-				}
-			}
-			if !found {
-				return fmt.Errorf("data source omitted platform rows")
-			}
+			// The data source in this state was read during the apply, before the applier wrote
+			// the platform rows, so it is checked after a refresh in the next step.
+			platformSeen = true
 		}
 		if kind == "nke_cluster_private_network" {
 			nodes, err := c.V3.ListNKEWorkerNodes(clusterID)
@@ -318,6 +313,23 @@ func drop2AccRun(t *testing.T, kind string, oob, named bool) {
 		return nil
 	}
 	steps := []resource.TestStep{{Config: config, Check: check}}
+	if kind == "nke_cluster_api_allow" {
+		// Re-read the data source now that the API returns platform rows, then require them.
+		steps = append(steps, resource.TestStep{RefreshState: true, Check: func(s *terraform.State) error {
+			if !platformSeen {
+				return nil
+			}
+			ds := s.RootModule().Resources["data.netactuate_nke_cluster_api_allow_list.test"]
+			if ds != nil {
+				for k, v := range ds.Primary.Attributes {
+					if strings.HasSuffix(k, ".is_platform") && v == "true" {
+						return nil
+					}
+				}
+			}
+			return fmt.Errorf("data source omitted platform rows after refresh")
+		}})
+	}
 	if oob {
 		steps = append(steps, resource.TestStep{PreConfig: func() {
 			if kind == "nke_cluster_api_access" || kind == "nke_cluster_private_network" {
