@@ -152,11 +152,13 @@ data "netactuate_nke_cluster_api_allow_list" "test" {
  depends_on = [netactuate_nke_cluster_api_allow.test]
 }`, name)
 	case "nke_cluster_api_access":
+		// The API turns the public endpoint off only once the private endpoint is ready, so
+		// step 1 enables the private endpoint with public still on, and the update turns public off.
 		return fmt.Sprintf(`resource "netactuate_nke_cluster_api_access" "test" {
  cluster_id = netactuate_nke_cluster.test.cluster_id
  public_enabled = %t
- private_endpoint_enabled = %t
-}`, updated, !updated)
+ private_endpoint_enabled = true
+}`, !updated)
 	case "vpc_attachment":
 		prefix := "192.168.50.0/24"
 		if updated {
