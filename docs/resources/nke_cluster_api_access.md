@@ -13,7 +13,7 @@ The private endpoint (`private_endpoint_enabled = true`) applies to clusters cre
 
 Requires vapi3 permission `nke.cluster.manage` for writes, `nke.cluster.read` for reads. vapi3 flag: `enable-nke-api-access` and `enable-nke-private-endpoint`.
 
-Create and update PATCH the API and wait until `state` is no longer `applying` and `private_endpoint_state` is no longer `provisioning`. Destroy restores public access and disables the private endpoint.
+Create and update PATCH the API and wait until `state` is no longer `applying` and `private_endpoint_state` is no longer `provisioning`. The API turns the public endpoint off only once the private endpoint is ready, so a configuration with `public_enabled = false` and `private_endpoint_enabled = true` is applied in two steps when the private endpoint is not yet on: private on with public still on, wait, then public off. Destroy restores public access and disables the private endpoint.
 
 ## Example Usage
 

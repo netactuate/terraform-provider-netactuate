@@ -391,7 +391,11 @@ func TestDrop2Lifecycle(t *testing.T) {
 				t.Fatal("delete kept ID")
 			}
 			if name == "nke_cluster_api_access" {
-				if len(patches) != 3 || !patches[2]["publicEnabled"] || patches[2]["privateEndpointEnabled"] {
+				// Create (private only) goes private on first, then public off; update; destroy.
+				if len(patches) != 4 || !patches[0]["publicEnabled"] || !patches[0]["privateEndpointEnabled"] || patches[1]["publicEnabled"] || !patches[1]["privateEndpointEnabled"] {
+					t.Fatalf("create did not enable private before turning public off: %v", patches)
+				}
+				if !patches[3]["publicEnabled"] || patches[3]["privateEndpointEnabled"] {
 					t.Fatalf("destroy did not reset API access: %v", patches)
 				}
 			}
@@ -603,5 +607,174 @@ func TestDrop2ProviderRegistration(t *testing.T) {
 	}
 	if err := p.InternalValidate(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// vapi3 refuses a cluster on a VPC until vpc.readyOn is set, which can trail the VPC reading
+// Running (seen on dev, Q149e). Create retries that refusal only, within the timeout.
+func TestNKEClusterCreateWaitsForVPCReady(t *testing.T) {
+	posts := 0
+	c := drop2TestClient(t, func(w http.ResponseWriter, req *http.Request) {
+		posts++
+		if posts < 3 {
+			w.WriteHeader(400)
+			fmt.Fprint(w, `{"code":400,"message":"The VPC must be ready before a cluster can be attached to it."}`)
+			return
+		}
+		fmt.Fprint(w, `{"data":{"clusterId":7}}`)
+	})
+	id, err := nkeCreateClusterWhenVPCReady(context.Background(), c.V3, &gona.CreateNKEClusterRequest{Name: "nah-q149f"}, time.Minute)
+	if err != nil || id != 7 || posts != 3 {
+		t.Fatalf("id %d posts %d err %v", id, posts, err)
+	}
+	posts = 0
+	other := drop2TestClient(t, func(w http.ResponseWriter, req *http.Request) {
+		posts++
+		w.WriteHeader(400)
+		fmt.Fprint(w, `{"code":400,"message":"Insufficient capacity."}`)
+	})
+	if _, err := nkeCreateClusterWhenVPCReady(context.Background(), other.V3, &gona.CreateNKEClusterRequest{}, time.Minute); err == nil || posts != 1 || !strings.Contains(err.Error(), "Insufficient capacity") {
+		t.Fatalf("posts %d err %v", posts, err)
+	}
+	// The refusal past the timeout is returned, not swallowed.
+	posts = 0
+	never := drop2TestClient(t, func(w http.ResponseWriter, req *http.Request) {
+		posts++
+		w.WriteHeader(400)
+		fmt.Fprint(w, `{"code":400,"message":"The VPC must be ready before a cluster can be attached to it."}`)
+	})
+	if _, err := nkeCreateClusterWhenVPCReady(context.Background(), never.V3, &gona.CreateNKEClusterRequest{}, 3*time.Second); err == nil || posts < 1 {
+		t.Fatalf("posts %d err %v", posts, err)
+	}
+}
+
+// A change to private only goes private on (public still on), waits, then public off; a refused
+// public off is retried. Configs that keep public on send one PATCH as before.
+func TestNKEAPIAccessPrivateBeforePublicOff(t *testing.T) {
+	run := func(t *testing.T, startPriv, pub, priv bool, refuse int) []map[string]bool {
+		patches := []map[string]bool{}
+		curPub, curPriv := true, startPriv
+		c := drop2TestClient(t, func(w http.ResponseWriter, req *http.Request) {
+			if req.Method == "PATCH" {
+				var p map[string]bool
+				if err := json.NewDecoder(req.Body).Decode(&p); err != nil {
+					t.Error(err)
+				}
+				patches = append(patches, p)
+				if !p["publicEnabled"] && refuse > 0 {
+					refuse--
+					w.WriteHeader(400)
+					fmt.Fprint(w, `{"code":400,"message":"Enable the private API endpoint and wait until it is ready before turning off the public endpoint."}`)
+					return
+				}
+				curPub, curPriv = p["publicEnabled"], p["privateEndpointEnabled"]
+			}
+			json.NewEncoder(w).Encode(map[string]interface{}{"data": map[string]interface{}{"publicEnabled": curPub, "privateEndpointEnabled": curPriv, "state": "applied", "privateEndpointState": "ready"}})
+		})
+		r := resourceNKEClusterAPIAccess()
+		d := schema.TestResourceDataRaw(t, r.Schema, map[string]interface{}{"cluster_id": 1, "public_enabled": pub, "private_endpoint_enabled": priv})
+		if ds := r.CreateContext(context.Background(), d, c); ds.HasError() {
+			t.Fatal(ds)
+		}
+		if curPub != pub || curPriv != priv {
+			t.Fatalf("end state pub %v priv %v, patches %v", curPub, curPriv, patches)
+		}
+		return patches
+	}
+	two := func(p []map[string]bool, i int) bool {
+		return p[i]["publicEnabled"] && p[i]["privateEndpointEnabled"]
+	}
+	if p := run(t, false, false, true, 0); len(p) != 2 || !two(p, 0) || p[1]["publicEnabled"] || !p[1]["privateEndpointEnabled"] {
+		t.Fatalf("private only from public only: %v", p)
+	}
+	if p := run(t, false, false, true, 2); len(p) != 4 || !two(p, 0) || p[3]["publicEnabled"] {
+		t.Fatalf("refused public off not retried: %v", p)
+	}
+	if p := run(t, true, false, true, 0); len(p) != 1 || p[0]["publicEnabled"] {
+		t.Fatalf("private already on should send public off alone: %v", p)
+	}
+	if p := run(t, false, true, true, 0); len(p) != 1 || !two(p, 0) {
+		t.Fatalf("both on: %v", p)
+	}
+	if p := run(t, true, true, false, 0); len(p) != 1 || !p[0]["publicEnabled"] || p[0]["privateEndpointEnabled"] {
+		t.Fatalf("public only: %v", p)
+	}
+	if p := run(t, true, false, false, 0); len(p) != 1 || p[0]["publicEnabled"] || p[0]["privateEndpointEnabled"] {
+		t.Fatalf("both off: %v", p)
+	}
+	// Another refusal of public off is not retried, and the public-off refusal is not retried for a config
+	// that keeps public on or private off.
+	refusing := func(msg string) (*ProviderClients, *int) {
+		n := 0
+		return drop2TestClient(t, func(w http.ResponseWriter, req *http.Request) {
+			if req.Method == "PATCH" {
+				var p map[string]bool
+				json.NewDecoder(req.Body).Decode(&p)
+				if !p["publicEnabled"] {
+					n++
+					w.WriteHeader(400)
+					fmt.Fprint(w, `{"code":400,"message":"`+msg+`"}`)
+					return
+				}
+			}
+			fmt.Fprint(w, `{"data":{"publicEnabled":true,"privateEndpointEnabled":true,"state":"applied","privateEndpointState":"ready"}}`)
+		}), &n
+	}
+	r := resourceNKEClusterAPIAccess()
+	c, n := refusing("Cluster is busy.")
+	d := schema.TestResourceDataRaw(t, r.Schema, map[string]interface{}{"cluster_id": 1, "public_enabled": false, "private_endpoint_enabled": true})
+	if ds := r.CreateContext(context.Background(), d, c); !ds.HasError() || *n != 1 || !strings.Contains(fmt.Sprint(ds), "busy") {
+		t.Fatalf("other refusal: attempts %d %v", *n, ds)
+	}
+	notReady := "Enable the private API endpoint and wait until it is ready before turning off the public endpoint."
+	c, n = refusing(notReady)
+	d = schema.TestResourceDataRaw(t, r.Schema, map[string]interface{}{"cluster_id": 1, "public_enabled": false, "private_endpoint_enabled": false})
+	if ds := r.CreateContext(context.Background(), d, c); !ds.HasError() || *n != 1 {
+		t.Fatalf("both off must not retry: attempts %d %v", *n, ds)
+	}
+	// The public-off refusal that never clears ends at the resource's create timeout with the refusal.
+	c, n = refusing(notReady)
+	short := resourceNKEClusterAPIAccess()
+	short.Timeouts = &schema.ResourceTimeout{Create: schema.DefaultTimeout(3 * time.Second)}
+	d = short.Data(nil)
+	d.Set("cluster_id", 1)
+	d.Set("public_enabled", false)
+	d.Set("private_endpoint_enabled", true)
+	start := time.Now()
+	if ds := r.CreateContext(context.Background(), d, c); !ds.HasError() || *n < 2 || !strings.Contains(fmt.Sprint(ds), "wait until it is ready") || time.Since(start) > 30*time.Second {
+		t.Fatalf("refusal past timeout: attempts %d after %s: %v", *n, time.Since(start), ds)
+	}
+	// Public off is sent only after the private endpoint has stopped provisioning.
+	events := []string{}
+	provisioning := 0
+	c = drop2TestClient(t, func(w http.ResponseWriter, req *http.Request) {
+		state, pub, priv := "ready", true, false
+		if req.Method == "PATCH" {
+			var p map[string]bool
+			json.NewDecoder(req.Body).Decode(&p)
+			events = append(events, fmt.Sprintf("patch %v %v", p["publicEnabled"], p["privateEndpointEnabled"]))
+			if p["privateEndpointEnabled"] && p["publicEnabled"] {
+				provisioning = 2
+			}
+			pub, priv = p["publicEnabled"], p["privateEndpointEnabled"]
+		} else {
+			if len(events) > 0 {
+				priv = true
+			}
+			if provisioning > 0 {
+				provisioning--
+				state = "provisioning"
+			}
+			events = append(events, "get "+state)
+		}
+		json.NewEncoder(w).Encode(map[string]interface{}{"data": map[string]interface{}{"publicEnabled": pub, "privateEndpointEnabled": priv, "state": "applied", "privateEndpointState": state}})
+	})
+	d = schema.TestResourceDataRaw(t, r.Schema, map[string]interface{}{"cluster_id": 1, "public_enabled": false, "private_endpoint_enabled": true})
+	if ds := r.CreateContext(context.Background(), d, c); ds.HasError() {
+		t.Fatal(ds)
+	}
+	want := "get ready,patch true true,get provisioning,get provisioning,get ready,patch false true"
+	if got := strings.Join(events, ","); !strings.HasPrefix(got, want) {
+		t.Fatalf("order: %s", got)
 	}
 }

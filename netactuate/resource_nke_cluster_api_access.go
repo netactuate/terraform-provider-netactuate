@@ -8,6 +8,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/netactuate/gona/gona"
 	"strconv"
+	"strings"
 )
 
 func resourceNKEClusterAPIAccess() *schema.Resource {
@@ -30,7 +31,35 @@ func drop2PutAPIAccess(ctx context.Context, d *schema.ResourceData, m interface{
 	id := d.Get("cluster_id").(int)
 	pub, priv := d.Get("public_enabled").(bool), d.Get("private_endpoint_enabled").(bool)
 	c := m.(*ProviderClients).V3
-	if _, err := c.UpdateNKEAPIAccess(id, &gona.UpdateNKEAPIAccessRequest{PublicEnabled: &pub, PrivateEndpointEnabled: &priv}); err != nil {
+	// vapi3 refuses public off until the private endpoint is ready, so a change to private only
+	// goes in two steps: private on with public on, wait until ready, then public off.
+	if priv && !pub {
+		r, err := c.GetNKEAPIAccess(id)
+		if err != nil {
+			return drop2Error(err)
+		}
+		if !r.PrivateEndpointEnabled {
+			on := true
+			if _, err := c.UpdateNKEAPIAccess(id, &gona.UpdateNKEAPIAccessRequest{PublicEnabled: &on, PrivateEndpointEnabled: &on}); err != nil {
+				return drop2Error(err)
+			}
+			d.SetId(strconv.Itoa(id))
+		}
+		if err := drop2WaitAPIAccess(ctx, d, c, id, timeout); err != nil {
+			return drop2Error(err)
+		}
+	}
+	// The private endpoint can read ready a moment before vapi3 accepts public off, so that one
+	// refusal is retried until the timeout; any other error returns at once.
+	var err error
+	w := drop2Wait(ctx, d.Timeout(timeout), func() (bool, error) {
+		_, err = c.UpdateNKEAPIAccess(id, &gona.UpdateNKEAPIAccessRequest{PublicEnabled: &pub, PrivateEndpointEnabled: &priv})
+		return !(priv && !pub && drop2PrivateNotReady(err)), nil
+	})
+	if err == nil && w != nil {
+		err = w
+	}
+	if err != nil {
 		return drop2Error(err)
 	}
 	d.SetId(strconv.Itoa(id))
@@ -80,4 +109,7 @@ func resourceNKEClusterAPIAccessDelete(ctx context.Context, d *schema.ResourceDa
 	}
 	d.SetId("")
 	return nil
+}
+func drop2PrivateNotReady(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "wait until it is ready before turning off the public endpoint")
 }

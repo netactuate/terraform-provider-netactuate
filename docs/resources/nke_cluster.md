@@ -50,7 +50,7 @@ resource "netactuate_nke_cluster" "example" {
 - `service_cidr` (String) Service network CIDR for the cluster. Must be aligned /16 to /24 within RFC1918 or CGNAT, with zero host bits.
 - `tag_ids` (Set of Number) Tag IDs to assign to the cluster. Note: the API does not return tag IDs so changes made outside Terraform may not be detected
 - `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))
-- `vpc_id` (Number) VPC ID for worker node networking. Requires an applied outbound SNAT rule before cluster creation.
+- `vpc_id` (Number) VPC ID for worker node networking. Requires an applied outbound SNAT rule before cluster creation. If the API reports that the VPC is not ready yet, create retries until the create timeout.
 
 ### Read-Only
 
