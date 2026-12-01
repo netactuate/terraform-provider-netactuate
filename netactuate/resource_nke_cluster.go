@@ -308,7 +308,10 @@ func resourceNKEClusterCreate(ctx context.Context, d *schema.ResourceData, m int
 		}
 	}
 
-	clusterID, err := c.CreateNKECluster(req)
+	// vapi3 refuses a cluster on a VPC until vpc.readyOn is set, which can trail the VPC
+	// resource reading Running. Retry that one refusal until the create timeout (as LD-243
+	// does for server attachments); any other error returns at once.
+	clusterID, err := nkeCreateClusterWhenVPCReady(ctx, c, req, d.Timeout(schema.TimeoutCreate))
 	if err != nil {
 		return diag.FromErr(err)
 	}
@@ -510,4 +513,21 @@ func validateNKECIDR(v interface{}, p cty.Path, maximum int) diag.Diagnostics {
 		return diag.Diagnostics{{Severity: diag.Error, Summary: fmt.Sprintf("CIDR %q must be an aligned IPv4 /16 to /%d within RFC1918 or CGNAT, with zero host bits", s, maximum), AttributePath: p}}
 	}
 	return nil
+}
+
+func nkeClusterVPCNotReady(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "The VPC must be ready before a cluster can be attached to it.")
+}
+
+func nkeCreateClusterWhenVPCReady(ctx context.Context, c *gona.V3Client, req *gona.CreateNKEClusterRequest, timeout time.Duration) (int, error) {
+	var id int
+	var err error
+	w := drop2Wait(ctx, timeout, func() (bool, error) {
+		id, err = c.CreateNKECluster(req)
+		return !nkeClusterVPCNotReady(err), nil
+	})
+	if err == nil && w != nil {
+		err = w
+	}
+	return id, err
 }
