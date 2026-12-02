@@ -2,6 +2,7 @@ package netactuate
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
@@ -181,7 +182,7 @@ func TestCloudRoutingRouterMeshImpactDataSourceRead(t *testing.T) {
 	d := readCloudRoutingDataSource(t, dataSourceCloudRoutingRouterMeshImpact(), map[string]interface{}{"router_id": 7}, "/cloud-routing/routers/7/mesh-impact",
 		`{"code":200,"data":{"allowed":false,"currentAsn":4200000000,"meshAsn":65432,"routerIdChange":{"from":null,"to":"10.255.0.7"},
 		"customerNeighbors":2,"redistributeStatic":true,"reason":"Move customer BGP to another VRF."}}`)
-	if d.Get("allowed") != false || d.Get("reason") != "Move customer BGP to another VRF." || d.Get("current_asn") != 4200000000 ||
+	if d.Get("allowed") != false || d.Get("reason") != "Move customer BGP to another VRF." || fmt.Sprint(d.Get("current_asn")) != "4200000000" ||
 		d.Get("mesh_asn") != 65432 || d.Get("router_id_from") != "" || d.Get("router_id_to") != "10.255.0.7" ||
 		d.Get("customer_neighbors") != 2 || d.Get("redistribute_static") != true || d.Id() != "cloud-router-7-mesh-impact" {
 		t.Fatalf("state = %v", d.State())
@@ -393,7 +394,7 @@ func TestCloudRoutingRouterFirewallCountersDataSourceRead(t *testing.T) {
 	if web["ruleset_id"] != 4 || web["name"] != "web" || web["chain"] != "name" || len(rules) != 2 {
 		t.Fatalf("web = %v", web)
 	}
-	if r := rules[0].(map[string]interface{}); r["rule"] != "10" || r["bytes"] != 5000000000 || r["packets"] != 12 {
+	if r := rules[0].(map[string]interface{}); r["rule"] != "10" || fmt.Sprint(r["bytes"]) != "5000000000" || r["packets"] != 12 {
 		t.Fatalf("rule 10 = %v", r)
 	}
 	if r := rules[1].(map[string]interface{}); r["rule"] != "default" || r["action"] != "drop" {
