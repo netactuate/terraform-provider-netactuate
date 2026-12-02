@@ -64,7 +64,7 @@ terraform import netactuate_vpc_attachment.example 12345/67890
 
 Optional `bgp` block, at most one, for customer-router attachments. Requires vapi3 permission `vpc.attachment.manage`, flag `enable-nke-bgp` and inclusion in the `enable-nke-bgp-accounts` account list. Reads require `vpc.read`.
 
-- `peer_asn` (Number, Required) Peer ASN, validated by the server.
+- `peer_asn` (Number, Required) Peer ASN, 1 to 4294967295, also validated by the server. A 32-bit build of the provider (386 or arm) holds integers only up to 2147483647, so it rejects larger ASNs and cannot read `gateway_asn`, which is a 4-byte ASN; use a 64-bit Terraform build for the `bgp` block.
 - `max_prefix` (Number, Optional) Maximum prefixes, 1 to 1000.
 - `password` (String, Optional, Sensitive) TCP MD5 password, 8 to 80 characters. Never read from the API. Terraform retains the configured value in state. TCP MD5 protects the session; it does not establish identity. Omitting the password on a BGP update clears it on the server.
 - `has_password` (Boolean, Computed) Whether the API has a stored password.

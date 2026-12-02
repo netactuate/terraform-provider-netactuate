@@ -11,7 +11,7 @@ import (
 
 func drop3BGPSchema(computed bool) *schema.Schema {
 	fields := map[string]*schema.Schema{
-		"peer_asn":     {Type: schema.TypeInt, Required: true, ValidateFunc: validation.IntBetween(1, 4294967295)},
+		"peer_asn":     {Type: schema.TypeInt, Required: true, ValidateFunc: validatePeerASN},
 		"max_prefix":   {Type: schema.TypeInt, Optional: true, Computed: true, ValidateFunc: validation.IntBetween(1, 1000)},
 		"password":     {Type: schema.TypeString, Optional: true, Sensitive: true, ValidateFunc: validation.StringLenBetween(8, 80)},
 		"has_password": drop3Computed(schema.TypeBool), "gateway_asn": drop3Computed(schema.TypeInt),

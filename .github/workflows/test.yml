@@ -28,6 +28,14 @@ jobs:
         run: go get .
       - name: Build
         run: go build -v ./...
+      - name: Cross-build and vet for 32-bit release targets
+        # goreleaser ships 386 and arm builds; an int constant that overflows on 32-bit fails here, on the PR.
+        run: |
+          for t in linux/386 linux/arm windows/386 freebsd/386 freebsd/arm; do
+            echo "== $t"
+            CGO_ENABLED=0 GOOS=${t%/*} GOARCH=${t#*/} go build ./...
+            CGO_ENABLED=0 GOOS=${t%/*} GOARCH=${t#*/} go vet ./...
+          done
       - name: Run go mod tidy
         run: go mod tidy
       - name: Run tests
