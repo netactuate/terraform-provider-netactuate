@@ -419,7 +419,7 @@ func wireguardPeerRemoteForceNew(ctx context.Context, d *schema.ResourceDiff, m 
 		if old == next {
 			for i := 0; i < next.(int); i++ {
 				key := fmt.Sprintf("allowed_ips.%d.network", i)
-				if d.NewValueKnown(key) && d.HasChange(key) {
+				if d.HasChange(key) {
 					if err := d.ForceNew(key); err != nil {
 						return err
 					}

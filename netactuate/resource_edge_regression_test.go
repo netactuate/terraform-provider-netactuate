@@ -430,4 +430,7 @@ func TestEdgeWireguardKnownChangeBesideUnknown(t *testing.T) {
 	if attr := diff.Attributes["allowed_ips.0.network"]; attr == nil || !attr.RequiresNew {
 		t.Fatalf("known network change must replace: %#v", diff.Attributes)
 	}
+	if attr := diff.Attributes["allowed_ips.1.network"]; attr == nil || !attr.RequiresNew {
+		t.Fatalf("a network not known until apply must replace: %#v", diff.Attributes)
+	}
 }
