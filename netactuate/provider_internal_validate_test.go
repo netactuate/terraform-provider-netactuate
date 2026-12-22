@@ -49,6 +49,7 @@ func TestProviderInternalValidate(t *testing.T) {
 		"netactuate_router_vrf_vlan_attachment",
 		"netactuate_vpc_backend_template_backends",
 		"netactuate_vpc_gateway_standby",
+		"netactuate_vpc_gateway_route",
 		"netactuate_vpc_nameservers",
 		"netactuate_firewall_set_detach_all_vms",
 		"netactuate_firewall_set_rule_order",

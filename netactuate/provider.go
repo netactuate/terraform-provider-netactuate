@@ -74,6 +74,7 @@ func Provider() *schema.Provider {
 			"netactuate_vpc_ip_reservation":                  resourceVPCIPReservation(),
 			"netactuate_nke_cluster_api_allow":               resourceNKEClusterAPIAllow(),
 			"netactuate_nke_cluster_api_access":              resourceNKEClusterAPIAccess(),
+			"netactuate_vpc_gateway_route":                   resourceVPCGatewayRoute(),
 			"netactuate_vpc_attachment":                      resourceVPCAttachment(),
 			"netactuate_security_group":                      resourceSecurityGroup(),
 			"netactuate_security_group_rule":                 resourceSecurityGroupRule(),
