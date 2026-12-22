@@ -23,6 +23,8 @@
 
 ### FEATURES
 
+- Add `netactuate_vpc_gateway_route` for static IPv4 VPC gateway routes.
+
 - Add NKE node pool and cluster autoscaler addon resources, node pool listing, and storage availability data sources.
 
 ### ENHANCEMENTS
