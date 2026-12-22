@@ -46,10 +46,10 @@ resource "netactuate_vpc_gateway_snat_rule" "example" {
 
 ## Import
 
-Import is supported using the following syntax:
+Import using `vpcId/ruleId`. IPv4 is checked first, then IPv6. You can also specify `vpcId/ruleId/ipVersion`, where the version is `4` or `6`.
 
 The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
 
 ```shell
-terraform import netactuate_vpc_gateway_snat_rule.example 12345
+terraform import netactuate_vpc_gateway_snat_rule.example 123/456
 ```

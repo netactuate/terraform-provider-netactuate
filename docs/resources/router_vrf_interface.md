@@ -28,7 +28,7 @@ resource "netactuate_router_vrf_interface" "example" {
 
 - `name` (String) The name of the interface.
 - `router_id` (Number) The ID of the cloud router.
-- `type` (String) The type of interface. Valid values: dummy, loopback, wireguard, ethernet.
+- `type` (String) The type of interface. Valid values: dummy, loopback, wireguard, ethernet. Changing it replaces the interface.
 - `vrf_id` (Number) The ID of the VRF.
 
 ### Optional

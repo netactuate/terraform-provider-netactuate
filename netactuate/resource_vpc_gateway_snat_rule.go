@@ -355,9 +355,9 @@ func resourceVPCGatewaySNATRuleDelete(ctx context.Context, d *schema.ResourceDat
 }
 
 func resourceVPCGatewaySNATRuleImport(ctx context.Context, d *schema.ResourceData, m interface{}) ([]*schema.ResourceData, error) {
-	parts := strings.SplitN(d.Id(), "/", 3)
-	if len(parts) != 3 {
-		return nil, fmt.Errorf("invalid import ID %q, expected \"vpcId/ruleId/ipVersion\" (e.g. \"276/171/4\")", d.Id())
+	parts := strings.Split(d.Id(), "/")
+	if len(parts) != 2 && len(parts) != 3 {
+		return nil, fmt.Errorf("invalid import ID %q, expected \"vpcId/ruleId[/ipVersion]\" (e.g. \"276/171/4\")", d.Id())
 	}
 	vpcID, err := strconv.Atoi(parts[0])
 	if err != nil {
@@ -367,9 +367,23 @@ func resourceVPCGatewaySNATRuleImport(ctx context.Context, d *schema.ResourceDat
 	if err != nil {
 		return nil, fmt.Errorf("invalid rule_id %q: %w", parts[1], err)
 	}
-	ipVersion, err := strconv.Atoi(parts[2])
-	if err != nil || (ipVersion != 4 && ipVersion != 6) {
-		return nil, fmt.Errorf("invalid ip_version %q, must be 4 or 6", parts[2])
+	ipVersion := 4
+	if len(parts) == 3 {
+		ipVersion, err = strconv.Atoi(parts[2])
+		if err != nil || (ipVersion != 4 && ipVersion != 6) {
+			return nil, fmt.Errorf("invalid ip_version %q, must be 4 or 6", parts[2])
+		}
+	} else {
+		c := m.(*ProviderClients).V3
+		if _, err := c.GetVPCSNATRule(vpcID, ruleID, 4); err != nil {
+			if !gona.IsV3NotFound(err) {
+				return nil, err
+			}
+			if _, err := c.GetVPCSNATRule(vpcID, ruleID, 6); err != nil {
+				return nil, err
+			}
+			ipVersion = 6
+		}
 	}
 
 	d.SetId(fmt.Sprintf("%d/%d", vpcID, ruleID))

@@ -133,10 +133,11 @@ func resourceFirewallRule() *schema.Resource {
 				Description: "Rule priority (auto-assigned if not set)",
 			},
 			"sync_after_publish": {
-				Type:        schema.TypeBool,
-				Optional:    true,
-				Default:     true,
-				Description: "Whether to sync rules to attached VMs after publishing",
+				Type:             schema.TypeBool,
+				Optional:         true,
+				Default:          false,
+				DiffSuppressFunc: func(k, old, new string, d *schema.ResourceData) bool { return !inConfig(d, k) },
+				Description:      "Whether to explicitly sync after publishing. Publishing already updates every attached server, so this is rarely needed.",
 			},
 		},
 	}
@@ -365,7 +366,7 @@ func resourceFirewallRuleCreate(ctx context.Context, d *schema.ResourceData, m i
 	log.Printf("[DEBUG] Firewall rule created: set=%d rule=%d priority=%d", setID, newRule.ID, newRule.RulePriority)
 
 	//Sync if requested
-	if d.Get("sync_after_publish").(bool) {
+	if inConfig(d, "sync_after_publish") && d.Get("sync_after_publish").(bool) {
 		if err := c.SyncFirewallSetRules(setID); err != nil {
 			return diag.Errorf("sync failed after create: %s", err)
 		}
@@ -427,6 +428,16 @@ func resourceFirewallRuleRead(ctx context.Context, d *schema.ResourceData, m int
 }
 
 func resourceFirewallRuleUpdate(ctx context.Context, d *schema.ResourceData, m interface{}) diag.Diagnostics {
+	changed := false
+	for key, attr := range resourceFirewallRule().Schema {
+		if key != "sync_after_publish" && (attr.Optional || attr.Required) && d.HasChange(key) {
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+
 	c := m.(*ProviderClients).V2
 
 	setID, _, err := parseFirewallSetRuleID(d.Id())
@@ -474,7 +485,7 @@ func resourceFirewallRuleUpdate(ctx context.Context, d *schema.ResourceData, m i
 	d.SetId(fmt.Sprintf("%d/%d", setID, updatedRule.ID))
 
 	//Sync if requested
-	if d.Get("sync_after_publish").(bool) {
+	if inConfig(d, "sync_after_publish") && d.Get("sync_after_publish").(bool) {
 		if err := c.SyncFirewallSetRules(setID); err != nil {
 			return diag.Errorf("sync failed after update: %s", err)
 		}
@@ -521,13 +532,6 @@ func resourceFirewallRuleDelete(ctx context.Context, d *schema.ResourceData, m i
 		return diag.FromErr(fmt.Errorf("publishing draft: %w", err))
 	}
 
-	//Sync if requested
-	if d.Get("sync_after_publish").(bool) {
-		if err := c.SyncFirewallSetRules(setID); err != nil {
-			return diag.Errorf("sync failed after delete: %s", err)
-		}
-	}
-
 	return nil
 }
 
@@ -551,7 +555,7 @@ func resourceFirewallRuleImport(ctx context.Context, d *schema.ResourceData, m i
 	if err := d.Set("firewall_set_id", setID); err != nil {
 		return nil, err
 	}
-	if err := d.Set("sync_after_publish", true); err != nil {
+	if err := d.Set("sync_after_publish", false); err != nil {
 		return nil, err
 	}
 

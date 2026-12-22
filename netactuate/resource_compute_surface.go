@@ -2,6 +2,7 @@ package netactuate
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -151,16 +152,18 @@ func resourceCloudFirewallSetBinding() *schema.Resource {
 			"interface_id": {
 				Type:        schema.TypeInt,
 				Optional:    true,
+				Computed:    true,
 				ForceNew:    true,
-				Description: "Server interface ID sent in the bind request.",
+				Description: "Server interface ID sent in the attach request.",
 			},
 			"set_priority": {
 				Type:        schema.TypeInt,
 				Optional:    true,
+				Computed:    true,
 				ForceNew:    true,
-				Description: "Firewall set priority sent in the bind request.",
+				Description: "Firewall set priority sent in the attach request.",
 			},
-			"raw_json": computedString("Raw JSON payload returned by the bind call."),
+			"raw_json": computedString("JSON object describing the attached entry, including its IDs."),
 		},
 	}
 }
@@ -519,58 +522,93 @@ func resourceServerOptionsDelete(ctx context.Context, d *schema.ResourceData, m 
 }
 
 func resourceCloudFirewallSetBindingCreate(ctx context.Context, d *schema.ResourceData, m interface{}) diag.Diagnostics {
-	mbpkgID := d.Get("mbpkgid").(int)
-	firewallSetID := d.Get("firewall_set_id").(int)
-	req := &gona.BindFirewallSetRequest{FirewallSetID: firewallSetID}
-	if v, ok := d.GetOk("interface_id"); ok {
-		req.InterfaceID = v.(int)
-	}
-	if v, ok := d.GetOk("set_priority"); ok {
-		req.SetPriority = v.(int)
-	}
-	raw, err := m.(*ProviderClients).V2.BindCloudFirewallSet(mbpkgID, req)
-	if err != nil {
+	c := m.(*ProviderClients).V2
+	mbpkgID, setID := d.Get("mbpkgid").(int), d.Get("firewall_set_id").(int)
+	entries, err := c.AttachFirewallSetVM(setID, mbpkgID, d.Get("interface_id").(int), d.Get("set_priority").(int))
+	if err != nil && !strings.Contains(err.Error(), "already attached to the firewall set") {
 		return diag.FromErr(err)
 	}
-	d.SetId(fmt.Sprintf("%d/%d", mbpkgID, firewallSetID))
-	var diags diag.Diagnostics
-	setValue("raw_json", string(raw), d, &diags)
-	return diags
+	d.SetId(fmt.Sprintf("%d/%d", mbpkgID, setID))
+	if err != nil {
+		entries, err = c.GetFirewallSetVMs(setID)
+		if err != nil {
+			return diag.FromErr(err)
+		}
+	}
+	for _, vm := range entries {
+		if vm.Mbpkgid == mbpkgID {
+			raw, err := json.Marshal(map[string]interface{}{"id": vm.ID, "mbpkgid": mbpkgID, "firewall_set_id": setID, "interface_id": vm.InterfaceID, "set_priority": vm.SetPriority, "created": vm.Created, "last_updated": vm.LastUpdated, "iata_code": vm.IATACode, "location": vm.Location, "hostname": vm.Hostname})
+			if err != nil {
+				return diag.FromErr(err)
+			}
+			if err := d.Set("raw_json", string(raw)); err != nil {
+				return diag.FromErr(err)
+			}
+			return resourceCloudFirewallSetBindingRead(ctx, d, m)
+		}
+	}
+	return diag.Errorf("server %d was not attached to firewall set %d", mbpkgID, setID)
 }
 
 func resourceCloudFirewallSetBindingRead(ctx context.Context, d *schema.ResourceData, m interface{}) diag.Diagnostics {
-	mbpkgID, firewallSetID, err := parseTwoPartIntID(d.Id(), "mbpkgid", "firewall_set_id")
+	mbpkgID, setID, err := parseTwoPartIntID(d.Id(), "mbpkgid", "firewall_set_id")
 	if err != nil {
 		return diag.FromErr(err)
 	}
-	var diags diag.Diagnostics
-	setValue("mbpkgid", mbpkgID, d, &diags)
-	setValue("firewall_set_id", firewallSetID, d, &diags)
-	return diags
+	entries, err := m.(*ProviderClients).V2.GetFirewallSetVMs(setID)
+	if err != nil {
+		if gona.IsNotFound(err) {
+			d.SetId("")
+			return nil
+		}
+		return diag.FromErr(err)
+	}
+	for _, vm := range entries {
+		if vm.Mbpkgid == mbpkgID {
+			var diags diag.Diagnostics
+			setValue("mbpkgid", mbpkgID, d, &diags)
+			setValue("firewall_set_id", setID, d, &diags)
+			if _, ok := d.GetOkExists("interface_id"); !ok {
+				setValue("interface_id", vm.InterfaceID, d, &diags)
+			}
+			if _, ok := d.GetOkExists("set_priority"); !ok {
+				setValue("set_priority", vm.SetPriority, d, &diags)
+			}
+			return diags
+		}
+	}
+	d.SetId("")
+	return nil
 }
 
 func resourceCloudFirewallSetBindingDelete(ctx context.Context, d *schema.ResourceData, m interface{}) diag.Diagnostics {
-	mbpkgID, firewallSetID, err := parseTwoPartIntID(d.Id(), "mbpkgid", "firewall_set_id")
+	mbpkgID, setID, err := parseTwoPartIntID(d.Id(), "mbpkgid", "firewall_set_id")
 	if err != nil {
 		return diag.FromErr(err)
 	}
-	if err := m.(*ProviderClients).V2.UnbindCloudFirewallSet(mbpkgID, strconv.Itoa(firewallSetID)); err != nil && !gona.IsNotFound(err) {
-		return diag.FromErr(err)
+	c := m.(*ProviderClients).V2
+	if err := c.DetachFirewallSetVM(setID, mbpkgID); err != nil {
+		entries, listErr := c.GetFirewallSetVMs(setID)
+		if listErr != nil && !gona.IsNotFound(listErr) {
+			return diag.FromErr(err)
+		}
+		for _, vm := range entries {
+			if vm.Mbpkgid == mbpkgID {
+				return diag.FromErr(err)
+			}
+		}
 	}
 	d.SetId("")
 	return nil
 }
 
 func resourceCloudFirewallSetBindingImport(ctx context.Context, d *schema.ResourceData, m interface{}) ([]*schema.ResourceData, error) {
-	mbpkgID, firewallSetID, err := parseTwoPartIntID(d.Id(), "mbpkgid", "firewall_set_id")
-	if err != nil {
-		return nil, err
+	id := d.Id()
+	if diags := resourceCloudFirewallSetBindingRead(ctx, d, m); diags.HasError() {
+		return nil, fmt.Errorf("reading binding %s: %v", id, diags)
 	}
-	if err := d.Set("mbpkgid", mbpkgID); err != nil {
-		return nil, err
-	}
-	if err := d.Set("firewall_set_id", firewallSetID); err != nil {
-		return nil, err
+	if d.Id() == "" {
+		return nil, fmt.Errorf("binding %s does not exist", id)
 	}
 	return []*schema.ResourceData{d}, nil
 }

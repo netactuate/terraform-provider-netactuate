@@ -44,7 +44,7 @@ resource "netactuate_firewall_rule" "example" {
 - `source_net` (List of String) Source CIDRs to match
 - `source_port_end` (Number) End of source port range
 - `source_port_start` (Number) Start of source port range
-- `sync_after_publish` (Boolean) Whether to sync rules to attached VMs after publishing
+- `sync_after_publish` (Boolean) Whether to explicitly sync after publishing. Publishing already updates every attached server, so this is rarely needed.
 
 ### Read-Only
 

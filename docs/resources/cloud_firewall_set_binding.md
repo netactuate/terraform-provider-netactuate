@@ -29,13 +29,13 @@ resource "netactuate_cloud_firewall_set_binding" "example" {
 
 ### Optional
 
-- `interface_id` (Number) Server interface ID sent in the bind request.
-- `set_priority` (Number) Firewall set priority sent in the bind request.
+- `interface_id` (Number) Server interface ID sent in the attach request.
+- `set_priority` (Number) Firewall set priority sent in the attach request.
 
 ### Read-Only
 
 - `id` (String) The ID of this resource.
-- `raw_json` (String) Raw JSON payload returned by the bind call.
+- `raw_json` (String) JSON object describing the attached entry, including its IDs.
 
 ## Import
 
@@ -44,5 +44,5 @@ Import is supported using the following syntax:
 The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
 
 ```shell
-terraform import netactuate_cloud_firewall_set_binding.example 12345
+terraform import netactuate_cloud_firewall_set_binding.example 123/456
 ```

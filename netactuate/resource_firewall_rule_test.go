@@ -270,7 +270,7 @@ func TestFirewallRuleImportSetsSyncAfterPublish(t *testing.T) {
 	if err != nil {
 		t.Fatalf("import: %v", err)
 	}
-	if !out[0].Get("sync_after_publish").(bool) {
+	if out[0].Get("sync_after_publish").(bool) {
 		t.Fatal("import must set sync_after_publish to its default")
 	}
 	if out[0].Get("firewall_set_id").(int) != 12 {

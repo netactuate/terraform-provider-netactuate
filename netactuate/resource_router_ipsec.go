@@ -34,8 +34,8 @@ func resourceRouterIPSec() *schema.Resource {
 				Type:             schema.TypeString,
 				Optional:         true,
 				Computed:         true,
-				ValidateDiagFunc: validation.ToDiagFunc(validation.StringInSlice([]string{"clear", "hold", "restart"}, false)),
-				Description:      "IKE dead peer detection action: `clear`, `hold` or `restart`. When unset, Terraform keeps the router's current setting (`clear` by default).",
+				ValidateDiagFunc: validation.ToDiagFunc(validation.StringInSlice([]string{"clear", "restart"}, false)),
+				Description:      "IKE dead peer detection action: `clear` or `restart`. When unset, Terraform keeps the router's current setting (`clear` by default).",
 			},
 			"ike_dead_peer_detection_interval": {
 				Type:             schema.TypeInt,

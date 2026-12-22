@@ -32,7 +32,7 @@ resource "netactuate_vpc_gateway_firewall_rule" "example" {
 ### Optional
 
 - `description` (String) Description of the rule
-- `network` (String) Network CIDR to match (e.g. 172.16.0.0/12)
+- `network` (String) Network CIDR to match (e.g. 172.16.0.0/12). Omitted, 0.0.0.0/0 and ::/0 all match every network.
 - `port_end` (Number) End of the port range
 - `port_start` (Number) Start of the port range
 - `protocol` (String) Protocol to match (TCP, UDP, or ICMP)

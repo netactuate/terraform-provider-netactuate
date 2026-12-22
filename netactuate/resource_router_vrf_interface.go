@@ -47,6 +47,7 @@ func resourceRouterVRFInterface() *schema.Resource {
 				Description: "The ID of the interface.",
 			},
 			"type": {
+				ForceNew: true,
 				Type:     schema.TypeString,
 				Required: true,
 				ValidateFunc: validation.StringInSlice([]string{
@@ -55,7 +56,7 @@ func resourceRouterVRFInterface() *schema.Resource {
 					"wireguard",
 					"ethernet",
 				}, false),
-				Description: "The type of interface. Valid values: dummy, loopback, wireguard, ethernet.",
+				Description: "The type of interface. Valid values: dummy, loopback, wireguard, ethernet. Changing it replaces the interface.",
 			},
 			"name": {
 				Type:        schema.TypeString,

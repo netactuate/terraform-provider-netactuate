@@ -27,7 +27,7 @@ resource "netactuate_storage_block_namespace" "example" {
 
 ### Optional
 
-- `capacity` (Number) Storage capacity in GB
+- `capacity` (Number) Storage capacity in GB. Capacity can be increased but cannot be reduced.
 - `enable_auto_scaling` (Boolean) Auto-scale storage to match peak usage
 - `location` (String) Location name where the block namespace will be created
 - `location_id` (Number) The location ID where the block namespace will be created
