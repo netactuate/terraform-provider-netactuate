@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/hashicorp/go-cty/cty"
+	"net/http"
 	"os"
 	"reflect"
 	"testing"
@@ -300,5 +301,143 @@ func TestNKEDrop1ConfiguredZeroAndFalse(t *testing.T) {
 	req := expandNKEAutoscalerConfig(addon.Data(state))
 	if req.ScaleDownEnabled == nil || *req.ScaleDownEnabled || req.Expander == nil || *req.Expander != "priority" || req.MaxNodesTotal != nil {
 		t.Fatalf("addon request: %#v", req)
+	}
+}
+
+func TestNKEPoolStablePrivateIPSchema(t *testing.T) {
+	s := resourceNKENodePool().Schema["stable_private_ip"]
+	if s == nil || s.Type != schema.TypeBool || !s.Optional || !s.Computed || !s.ForceNew || s.Default != nil {
+		t.Fatalf("unexpected resource schema: %#v", s)
+	}
+	s = dataSourceNKENodePools().Schema["node_pools"].Elem.(*schema.Resource).Schema["stable_private_ip"]
+	if s == nil || s.Type != schema.TypeBool || !s.Computed || s.Optional || s.Required || s.ForceNew || s.Default != nil {
+		t.Fatalf("unexpected data source schema: %#v", s)
+	}
+}
+
+func TestNKEPoolStablePrivateIPFlattenExpand(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		configured interface{}
+		want       bool
+	}{
+		{"absent", `{}`, nil, false}, {"true", `{"stablePrivateIp":true}`, true, true}, {"false", `{"stablePrivateIp":false}`, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var p gona.NKENodePool
+			if err := json.Unmarshal([]byte(tc.body), &p); err != nil {
+				t.Fatal(err)
+			}
+			flat := flattenNKENodePool(&p)
+			if flat["stable_private_ip"] != tc.want {
+				t.Fatalf("flatten: %#v", flat)
+			}
+			r := resourceNKENodePool()
+			config := map[string]interface{}{"cluster_id": 1, "name": "example", "type": "managed", "package_id": 2}
+			if tc.configured != nil {
+				config["stable_private_ip"] = tc.configured
+			}
+			d := schema.TestResourceDataRaw(t, r.Schema, config)
+			d.SetId("1/2")
+			// An API value in state must not be sent when configuration omits it.
+			if err := d.Set("stable_private_ip", true); err != nil {
+				t.Fatal(err)
+			}
+			if tc.configured != nil {
+				d.Set("stable_private_ip", tc.configured)
+			}
+			state := d.State()
+			value := cty.NullVal(cty.Bool)
+			if tc.configured != nil {
+				value = cty.BoolVal(tc.want)
+			}
+			state.RawConfig = cty.ObjectVal(map[string]cty.Value{"stable_private_ip": value})
+			req := expandNKENodePool(r.Data(state))
+			if (req.StablePrivateIP != nil) != (tc.configured != nil) {
+				t.Fatalf("request: %#v", req)
+			}
+			if req.StablePrivateIP != nil && *req.StablePrivateIP != tc.want {
+				t.Fatalf("request: %#v", req)
+			}
+			body, err := json.Marshal(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var decoded map[string]interface{}
+			if err = json.Unmarshal(body, &decoded); err != nil {
+				t.Fatal(err)
+			}
+			v, present := decoded["stablePrivateIp"]
+			if present != (tc.configured != nil) || (present && v != tc.want) {
+				t.Fatalf("body: %s", body)
+			}
+		})
+	}
+}
+
+func TestNKEPoolStablePrivateIPRequestBodies(t *testing.T) {
+	for _, configured := range []interface{}{nil, true, false} {
+		name := "absent"
+		if configured == true {
+			name = "true"
+		} else if configured == false {
+			name = "false"
+		}
+		t.Run(name, func(t *testing.T) {
+			creates, updates := 0, 0
+			clients := nkeTestClient(t, func(w http.ResponseWriter, req *http.Request) {
+				switch req.Method {
+				case http.MethodPost, http.MethodPatch:
+					var body map[string]interface{}
+					if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+						t.Error(err)
+					}
+					value, present := body["stablePrivateIp"]
+					if req.Method == http.MethodPost {
+						creates++
+						if present != (configured != nil) || (present && value != configured) {
+							t.Errorf("create body: %#v", body)
+						}
+						nkeReply(w, map[string]interface{}{"nodePoolId": 2})
+					} else {
+						updates++
+						if present {
+							t.Errorf("update body contains stablePrivateIp: %#v", body)
+						}
+						nkeReply(w, map[string]interface{}{})
+					}
+				case http.MethodGet:
+					nkeReply(w, map[string]interface{}{"meta": map[string]interface{}{"total": 1, "offset": 0, "limit": 100}, "data": []interface{}{map[string]interface{}{"nodePoolId": 2, "name": "example", "mode": "managed", "packageId": 2, "stablePrivateIp": configured == true, "nodes": map[string]interface{}{"ready": 0, "total": 0}}}})
+				default:
+					t.Errorf("unexpected request: %s %s", req.Method, req.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			})
+			r := resourceNKENodePool()
+			config := map[string]interface{}{"cluster_id": 1, "name": "example", "type": "managed", "package_id": 2}
+			if configured != nil {
+				config["stable_private_ip"] = configured
+			}
+			d := schema.TestResourceDataRaw(t, r.Schema, config)
+			d.SetId("1/2")
+			state := d.State()
+			// Terraform always supplies every attribute; an unset block arrives empty.
+			raw := map[string]interface{}{"autoscaling": []interface{}{}, "desired_nodes": nil}
+			for key, value := range config {
+				raw[key] = value
+			}
+			state.RawConfig = nkeRawConfig(t, raw)
+			d = r.Data(state)
+			d.SetId("")
+			if diags := resourceNKENodePoolCreate(context.Background(), d, clients); diags.HasError() {
+				t.Fatal(diags)
+			}
+			if diags := resourceNKENodePoolUpdate(context.Background(), d, clients); diags.HasError() {
+				t.Fatal(diags)
+			}
+			if creates != 1 || updates != 2 {
+				t.Fatalf("creates=%d updates=%d", creates, updates)
+			}
+		})
 	}
 }

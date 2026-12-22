@@ -113,3 +113,50 @@ func TestDNSAddonZoneAndModeUpdatesRemainInPlace(t *testing.T) {
 		}
 	}
 }
+
+func TestNKEPoolStablePrivateIPPlans(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		prior, configured interface{}
+		replace           bool
+	}{
+		{"legacy omitted", nil, nil, false}, {"refreshed false omitted", false, nil, false}, {"refreshed true omitted", true, nil, false},
+		{"true to false", true, false, true}, {"false to true", false, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := resourceNKENodePool()
+			config := map[string]interface{}{"cluster_id": 1, "name": "example", "type": "managed", "package_id": 2}
+			prior := schema.TestResourceDataRaw(t, r.Schema, config)
+			prior.SetId("1/2")
+			for key, value := range map[string]interface{}{"labels": map[string]interface{}{}, "taints": []interface{}{}, "autoscaling": []interface{}{map[string]interface{}{"enabled": false, "minimum_nodes": 0, "maximum_nodes": 0}}, "desired_nodes": 0, "total_worker_nodes": 0, "ready_worker_nodes": 0} {
+				if err := prior.Set(key, value); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.prior != nil {
+				if err := prior.Set("stable_private_ip", tc.prior); err != nil {
+					t.Fatal(err)
+				}
+			}
+			state := prior.State()
+			if tc.prior == nil {
+				delete(state.Attributes, "stable_private_ip")
+			}
+			if tc.configured != nil {
+				config["stable_private_ip"] = tc.configured
+			}
+			state.RawConfig = nkeRawConfig(t, config)
+			diff, err := r.SimpleDiff(context.Background(), state, terraform.NewResourceConfigRaw(config), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.replace {
+				if diff == nil || !diff.RequiresNew() {
+					t.Fatalf("expected replacement: %#v", diff)
+				}
+			} else if diff != nil && (!diff.Empty() || diff.RequiresNew()) {
+				t.Fatalf("unexpected diff: %#v", diff)
+			}
+		})
+	}
+}

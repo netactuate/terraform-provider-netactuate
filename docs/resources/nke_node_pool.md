@@ -14,6 +14,8 @@ The API calls the pool type `mode`. Use `package_id` to select the worker plan f
 
 Autoscaling is enabled by PATCH after the pool is created. When the cluster autoscaler controls a pool, omit `desired_nodes` to avoid conflicting size writes. Deletion disables pool autoscaling, sets the minimum to zero, removes every worker in the pool through the worker remove route, waits for zero workers, then deletes the pool. The size and worker removal APIs require the platform scaling feature to be enabled.
 
+Set `stable_private_ip` to keep each node's private IP address when the node is replaced. This is available only for pools in a VPC cluster. Changing it replaces the pool. While such a pool rolls, one extra node is built first and billed while it runs. If omitted, Terraform uses the API value.
+
 ## Example Usage
 
 ```terraform
@@ -55,6 +57,7 @@ resource "netactuate_nke_node_pool" "example" {
 
 ### Optional
 
+- `stable_private_ip` (Boolean) Keep each node's private IP address when the node is replaced. Only for pools in a VPC cluster. Changing it replaces the pool.
 - `package_id` (Number) Worker package ID. Required for managed pools.
 - `labels` (Map of String) Kubernetes worker labels.
 - `taints` (Block List) Worker taints, each with required `key` and `effect`, and optional `value`. Effect is `NoSchedule`, `PreferNoSchedule` or `NoExecute`.

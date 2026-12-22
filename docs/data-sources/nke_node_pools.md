@@ -28,4 +28,6 @@ data "netactuate_nke_node_pools" "example" {
 ### Read-Only
 
 - `id` (String) Cluster ID.
-- `node_pools` (List of Object) Each pool exposes `node_pool_id`, `name`, `type` (API mode), `package_id`, `labels`, `taints`, `autoscaling`, `desired_nodes`, `total_worker_nodes` and `ready_worker_nodes`. Taints contain `key`, `value`, and `effect`. Autoscaling contains `enabled`, `minimum_nodes`, and `maximum_nodes`.
+- `node_pools` (List of Object) Each pool exposes `node_pool_id`, `name`, `type` (API mode), `package_id`, `labels`, `taints`, `autoscaling`, `desired_nodes`, `stable_private_ip`, `total_worker_nodes` and `ready_worker_nodes`. Taints contain `key`, `value`, and `effect`. Autoscaling contains `enabled`, `minimum_nodes`, and `maximum_nodes`.
+
+`stable_private_ip` indicates whether each node keeps its private IP address when replaced. This is available only for pools in a VPC cluster. Changing it through the node pool resource replaces the pool. While such a pool rolls, one extra node is built first and billed while it runs.

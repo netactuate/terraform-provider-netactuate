@@ -163,3 +163,30 @@ resource "netactuate_nke_worker_node" "upgrade" {
 		{Config: config, ProviderFactories: testAccProviderFactories, PlanOnly: true, ExpectNonEmptyPlan: false},
 	}})
 }
+
+func TestAccNetactuateNKENodePool_stablePrivateIP(t *testing.T) {
+	testAccPreCheck(t, "NETACTUATE_ACC_NKE_VPC_CLUSTER_ID", "NETACTUATE_ACC_PACKAGE_ID")
+	clusterID := testAccEnvInt(t, "NETACTUATE_ACC_NKE_VPC_CLUSTER_ID")
+	packageID := testAccEnvInt(t, "NETACTUATE_ACC_PACKAGE_ID")
+	name := testAccName("example-pool")
+	config := testAccProviderConfig() + fmt.Sprintf(`
+resource "netactuate_nke_node_pool" "test" {
+ cluster_id = %d
+ name = %q
+ type = "managed"
+ package_id = %d
+ desired_nodes = 1
+ stable_private_ip = true
+}
+`, clusterID, name, packageID)
+	resource.Test(t, resource.TestCase{
+		PreCheck:          func() { testAccPreCheck(t, "NETACTUATE_ACC_NKE_VPC_CLUSTER_ID", "NETACTUATE_ACC_PACKAGE_ID") },
+		ProviderFactories: testAccProviderFactories,
+		CheckDestroy:      testAccDrop1CheckDestroy,
+		Steps: []resource.TestStep{
+			{Config: config, Check: resource.ComposeTestCheckFunc(testAccDrop1CheckPool(name), resource.TestCheckResourceAttr("netactuate_nke_node_pool.test", "stable_private_ip", "true"))},
+			{Config: config, PlanOnly: true, ExpectNonEmptyPlan: false},
+			{ResourceName: "netactuate_nke_node_pool.test", ImportState: true, ImportStateVerify: true},
+		},
+	})
+}
