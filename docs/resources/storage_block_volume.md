@@ -27,7 +27,7 @@ resource "netactuate_storage_block_volume" "example" {
 
 ### Optional
 
-- `capacity` (Number) Storage capacity in GB (1-1000)
+- `capacity` (Number) Storage capacity in GB (1-1000). Capacity can be increased but cannot be reduced.
 - `location` (String) Location name where the block volume will be created
 - `location_id` (Number) The location ID where the block volume will be created
 - `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))

@@ -177,12 +177,12 @@ func drop3AccRun(t *testing.T, kind string, oob bool) {
 				if e := c.V3.DeleteVPC(vpcID); e != nil {
 					t.Fatal(e)
 				}
-				if e := drop2Wait(context.Background(), d.Timeout(schema.TimeoutDelete), func() (bool, error) {
+				if e := drop2Wait(context.Background(), d.Timeout(schema.TimeoutDelete), "VPC", strconv.Itoa(vpcID), func() (bool, string, string, error) {
 					_, e := c.V3.GetVPC(vpcID)
 					if gona.IsV3NotFound(e) {
-						return true, nil
+						return true, "", "", nil
 					}
-					return false, e
+					return false, "", "", e
 				}); e != nil {
 					t.Fatal(e)
 				}

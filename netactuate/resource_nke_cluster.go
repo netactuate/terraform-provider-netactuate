@@ -309,8 +309,8 @@ func resourceNKEClusterCreate(ctx context.Context, d *schema.ResourceData, m int
 	}
 
 	// vapi3 refuses a cluster on a VPC until vpc.readyOn is set, which can trail the VPC
-	// resource reading Running. Retry that one refusal until the create timeout (as LD-243
-	// does for server attachments); any other error returns at once.
+	// resource reading Running. Retry that refusal until the create timeout;
+	// any other error returns at once.
 	clusterID, err := nkeCreateClusterWhenVPCReady(ctx, c, req, d.Timeout(schema.TimeoutCreate))
 	if err != nil {
 		return diag.FromErr(err)
@@ -396,7 +396,12 @@ func resourceNKEClusterRead(ctx context.Context, d *schema.ResourceData, m inter
 	return diags
 }
 
-func resourceNKEClusterUpdate(ctx context.Context, d *schema.ResourceData, m interface{}) diag.Diagnostics {
+func resourceNKEClusterUpdate(ctx context.Context, d *schema.ResourceData, m interface{}) (diags diag.Diagnostics) {
+	defer func() {
+		if diags.HasError() {
+			d.Partial(true)
+		}
+	}()
 	v2 := m.(*ProviderClients).V2
 	c := m.(*ProviderClients).V3
 
@@ -461,6 +466,24 @@ func resourceNKEClusterUpdate(ctx context.Context, d *schema.ResourceData, m int
 		}
 	}
 
+	if d.HasChange("version") {
+		requested := d.Get("version").(string)
+		active := ""
+		err := drop2Wait(ctx, d.Timeout(schema.TimeoutUpdate), "NKE cluster", d.Id(), func() (bool, string, string, error) {
+			cluster, err := c.GetNKECluster(id)
+			if gona.IsV3NotFound(err) {
+				return false, "not found", "requested version " + requested, err
+			}
+			if err != nil {
+				return false, active, "requested version " + requested + ": " + err.Error(), nil
+			}
+			active = cluster.Version.Active
+			return strings.TrimPrefix(active, "v") == strings.TrimPrefix(requested, "v"), active, "requested version " + requested, nil
+		})
+		if err != nil {
+			return diag.FromErr(err)
+		}
+	}
 	return resourceNKEClusterRead(ctx, d, m)
 }
 
@@ -522,11 +545,15 @@ func nkeClusterVPCNotReady(err error) bool {
 func nkeCreateClusterWhenVPCReady(ctx context.Context, c *gona.V3Client, req *gona.CreateNKEClusterRequest, timeout time.Duration) (int, error) {
 	var id int
 	var err error
-	w := drop2Wait(ctx, timeout, func() (bool, error) {
+	w := drop2Wait(ctx, timeout, "NKE cluster", req.Name, func() (bool, string, string, error) {
 		id, err = c.CreateNKECluster(req)
-		return !nkeClusterVPCNotReady(err), nil
+		message := ""
+		if err != nil {
+			message = err.Error()
+		}
+		return !nkeClusterVPCNotReady(err), "creating", message, nil
 	})
-	if err == nil && w != nil {
+	if w != nil {
 		err = w
 	}
 	return id, err

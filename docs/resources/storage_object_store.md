@@ -27,7 +27,7 @@ resource "netactuate_storage_object_store" "example" {
 
 ### Optional
 
-- `capacity` (Number) Storage capacity in GB (1-1000)
+- `capacity` (Number) Storage capacity in GB (1-1000). Capacity can be increased but cannot be reduced.
 - `enable_auto_scaling` (Boolean) Auto-scale storage to match peak usage
 - `location` (String) Location name where the object store will be created
 - `location_id` (Number) The location ID where the object store will be created

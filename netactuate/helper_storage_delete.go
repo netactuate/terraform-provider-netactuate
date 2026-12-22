@@ -9,6 +9,8 @@ import (
 	"github.com/netactuate/gona/gona"
 )
 
+var storagePollInterval = 10 * time.Second
+
 // deleteStorageWithRetry runs a storage delete, waiting out the provisioning window.
 //
 // WHY. A storage object that is still provisioning refuses deletion with
@@ -26,7 +28,7 @@ import (
 // not-found is treated as success because a deleted thing being gone is the goal.
 func deleteStorageWithRetry(what string, del func() error) error {
 	const retries = 18
-	const interval = 10 * time.Second
+	interval := storagePollInterval
 	for attempt := 0; ; attempt++ {
 		err := del()
 		if err == nil {
@@ -75,7 +77,7 @@ func waitForStorageCapacity(what string, want int, get func() (int, error)) erro
 		return nil
 	}
 	const retries = 18
-	const interval = 10 * time.Second
+	interval := storagePollInterval
 	for attempt := 0; ; attempt++ {
 		have, err := get()
 		if err != nil {

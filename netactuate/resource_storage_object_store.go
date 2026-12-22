@@ -14,6 +14,7 @@ import (
 
 func resourceStorageObjectStore() *schema.Resource {
 	return &schema.Resource{
+		CustomizeDiff: storageCapacityCustomizeDiff,
 		CreateContext: resourceStorageObjectStoreCreate,
 		ReadContext:   resourceStorageObjectStoreRead,
 		UpdateContext: resourceStorageObjectStoreUpdate,
@@ -51,7 +52,7 @@ func resourceStorageObjectStore() *schema.Resource {
 				Type:        schema.TypeInt,
 				Optional:    true,
 				Computed:    true,
-				Description: "Storage capacity in GB (1-1000)",
+				Description: "Storage capacity in GB (1-1000). Capacity can be increased but cannot be reduced.",
 				DiffSuppressFunc: func(k, old, new string, d *schema.ResourceData) bool {
 					return d.Get("enable_auto_scaling").(bool)
 				},
@@ -189,9 +190,7 @@ func resourceStorageObjectStoreRead(ctx context.Context, d *schema.ResourceData,
 		setValue("location", store.Metadata.Location.Name, d, &diags)
 	}
 	setValue("location_name", store.Metadata.Location.Name, d, &diags)
-	if store.Metadata.Capacity.RequestedGB != nil {
-		setValue("capacity", *store.Metadata.Capacity.RequestedGB, d, &diags)
-	}
+	setStorageCapacity(store.Metadata.Capacity, d, &diags)
 	setValue("total_capacity_gb", store.Metadata.Capacity.TotalGB, d, &diags)
 	setValue("auto_scaling", store.Metadata.Capacity.AutoScaling, d, &diags)
 	setCredentialValue("endpoints", store.Credentials.Endpoints, d, &diags)

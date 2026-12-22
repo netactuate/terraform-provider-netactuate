@@ -16,15 +16,15 @@ func resourceNKEClusterAPIAccess() *schema.Resource {
 		"cluster_id": drop2IDSchema(), "public_enabled": {Type: schema.TypeBool, Optional: true, Default: true}, "private_endpoint_enabled": {Type: schema.TypeBool, Optional: true, Default: false}, "private_endpoint_address": drop2String(true), "private_dns_name": drop2String(true), "private_endpoint_state": drop2String(true), "state": drop2String(true)}}
 }
 func drop2WaitAPIAccess(ctx context.Context, d *schema.ResourceData, c *gona.V3Client, id int, timeout string) error {
-	return drop2Wait(ctx, d.Timeout(timeout), func() (bool, error) {
+	return drop2Wait(ctx, d.Timeout(timeout), "NKE API access", strconv.Itoa(id), func() (bool, string, string, error) {
 		r, err := c.GetNKEAPIAccess(id)
 		if err != nil {
-			return false, err
+			return false, "", "", err
 		}
 		if r.State == "failed" || r.PrivateEndpointState == "failed" {
-			return false, fmt.Errorf("API access failed: %s", r.FailureReason)
+			return false, r.State, r.FailureReason, fmt.Errorf("API access failed: %s", r.FailureReason)
 		}
-		return r.State != "applying" && r.PrivateEndpointState != "provisioning", nil
+		return r.State != "applying" && r.PrivateEndpointState != "provisioning", r.State, r.FailureReason, nil
 	})
 }
 func drop2PutAPIAccess(ctx context.Context, d *schema.ResourceData, m interface{}, timeout string) diag.Diagnostics {
@@ -52,11 +52,15 @@ func drop2PutAPIAccess(ctx context.Context, d *schema.ResourceData, m interface{
 	// The private endpoint can read ready a moment before vapi3 accepts public off, so that one
 	// refusal is retried until the timeout; any other error returns at once.
 	var err error
-	w := drop2Wait(ctx, d.Timeout(timeout), func() (bool, error) {
+	w := drop2Wait(ctx, d.Timeout(timeout), "NKE API access", strconv.Itoa(id), func() (bool, string, string, error) {
 		_, err = c.UpdateNKEAPIAccess(id, &gona.UpdateNKEAPIAccessRequest{PublicEnabled: &pub, PrivateEndpointEnabled: &priv})
-		return !(priv && !pub && drop2PrivateNotReady(err)), nil
+		message := ""
+		if err != nil {
+			message = err.Error()
+		}
+		return !(priv && !pub && drop2PrivateNotReady(err)), "applying", message, nil
 	})
-	if err == nil && w != nil {
+	if w != nil {
 		err = w
 	}
 	if err != nil {

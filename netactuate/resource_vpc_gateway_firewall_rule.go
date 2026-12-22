@@ -64,9 +64,10 @@ func resourceVPCGatewayFirewallRule() *schema.Resource {
 				Description: "Description of the rule",
 			},
 			"network": {
-				Type:        schema.TypeString,
-				Optional:    true,
-				Description: "Network CIDR to match (e.g. 172.16.0.0/12)",
+				DiffSuppressFunc: suppressVPCDefaultNetworkDiff,
+				Type:             schema.TypeString,
+				Optional:         true,
+				Description:      "Network CIDR to match (e.g. 172.16.0.0/12). Omitted, 0.0.0.0/0 and ::/0 all match every network.",
 			},
 			"port_start": {
 				Type:        schema.TypeInt,
@@ -201,6 +202,12 @@ func resourceVPCGatewayFirewallRuleUpdate(ctx context.Context, d *schema.Resourc
 	}
 	if d.HasChange("network") {
 		req.Network = d.Get("network").(string)
+		if req.Network == "" {
+			req.Network = "0.0.0.0/0"
+			if d.Get("ip_version").(int) == 6 {
+				req.Network = "::/0"
+			}
+		}
 	}
 
 	if d.HasChanges("port_start", "port_end") {
@@ -395,4 +402,9 @@ func vpcFirewallRuleMatchesRequest(r *gona.VPCFirewallRule, req *gona.CreateVPCF
 		wantEnd = req.Port.Start
 	}
 	return gotEnd == wantEnd
+}
+
+func suppressVPCDefaultNetworkDiff(k, old, new string, d *schema.ResourceData) bool {
+	isDefault := func(s string) bool { return s == "" || s == "0.0.0.0/0" || s == "::/0" }
+	return isDefault(old) && isDefault(new)
 }

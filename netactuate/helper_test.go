@@ -293,9 +293,9 @@ func TestTagsCurrentlyTrackedFalseWhenStateHasNoValue(t *testing.T) {
 
 func TestRamStringToMB(t *testing.T) {
 	cases := []struct {
-		in      string
-		want    int
-		wantOK  bool
+		in     string
+		want   int
+		wantOK bool
 	}{
 		{"1024MB", 1024, true},
 		{"1GB", 1024, true},

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
@@ -72,6 +73,7 @@ func resourceNKEWorkerNode() *schema.Resource {
 		ReadContext:   resourceNKEWorkerNodeRead,
 		UpdateContext: resourceNKEWorkerNodeUpdate,
 		DeleteContext: resourceNKEWorkerNodeDelete,
+		Timeouts:      &schema.ResourceTimeout{Delete: schema.DefaultTimeout(20 * time.Minute)},
 		Importer:      &schema.ResourceImporter{StateContext: resourceNKEWorkerNodeImport},
 		Schema: map[string]*schema.Schema{
 			"cluster_id":         {Type: schema.TypeInt, Required: true, ForceNew: true, Description: "NKE cluster ID that owns the worker node."},
@@ -112,7 +114,11 @@ func resourceNKEWorkerNodeUpdate(ctx context.Context, d *schema.ResourceData, m 
 	// it. Otherwise a value changed in the same apply is not available to
 	// outputs or downstream resources until the next refresh.
 	_ = node
-	return resourceNKEWorkerNodeRead(ctx, d, m)
+	diags := resourceNKEWorkerNodeRead(ctx, d, m)
+	if !diags.HasError() && d.Id() == "" {
+		return diag.Errorf("NKE worker node %d/%d is missing or scheduled for deletion", clusterID, workerNodeID)
+	}
+	return diags
 }
 
 func resourceNKEWorkerNodeRead(ctx context.Context, d *schema.ResourceData, m interface{}) diag.Diagnostics {
@@ -127,6 +133,10 @@ func resourceNKEWorkerNodeRead(ctx context.Context, d *schema.ResourceData, m in
 			return nil
 		}
 		return diag.FromErr(err)
+	}
+	if node.DeleteScheduled {
+		d.SetId("")
+		return nil
 	}
 	return setNKEWorkerNodeState(d, node)
 }
@@ -157,12 +167,38 @@ func resourceNKEWorkerNodeDelete(ctx context.Context, d *schema.ResourceData, m 
 	if err != nil {
 		return diag.FromErr(err)
 	}
-	if err := m.(*ProviderClients).V3.DeleteNKEWorkerNode(clusterID, workerNodeID); err != nil {
-		if gona.IsV3NotFound(err) {
-			return nil
-		}
+	c := m.(*ProviderClients).V3
+	node, err := c.GetNKEWorkerNode(clusterID, workerNodeID)
+	if gona.IsV3NotFound(err) {
+		d.SetId("")
+		return nil
+	}
+	if err != nil {
 		return diag.FromErr(err)
 	}
+	if !node.DeleteScheduled {
+		if err := c.DeleteNKEWorkerNode(clusterID, workerNodeID); err != nil {
+			if gona.IsV3NotFound(err) {
+				d.SetId("")
+				return nil
+			}
+			return diag.FromErr(err)
+		}
+	}
+	err = drop2Wait(ctx, d.Timeout(schema.TimeoutDelete), "NKE worker node", d.Id(), func() (bool, string, string, error) {
+		node, err := c.GetNKEWorkerNode(clusterID, workerNodeID)
+		if gona.IsV3NotFound(err) {
+			return true, "deleted", "", nil
+		}
+		if err != nil {
+			return false, "", err.Error(), nil
+		}
+		return false, fmt.Sprintf("delete scheduled: %t", node.DeleteScheduled), "", nil
+	})
+	if err != nil {
+		return diag.FromErr(err)
+	}
+	d.SetId("")
 	return nil
 }
 

@@ -14,6 +14,7 @@ import (
 
 func resourceStorageBlockNamespace() *schema.Resource {
 	return &schema.Resource{
+		CustomizeDiff: storageCapacityCustomizeDiff,
 		CreateContext: resourceStorageBlockNamespaceCreate,
 		ReadContext:   resourceStorageBlockNamespaceRead,
 		UpdateContext: resourceStorageBlockNamespaceUpdate,
@@ -51,7 +52,7 @@ func resourceStorageBlockNamespace() *schema.Resource {
 				Type:        schema.TypeInt,
 				Optional:    true,
 				Computed:    true,
-				Description: "Storage capacity in GB",
+				Description: "Storage capacity in GB. Capacity can be increased but cannot be reduced.",
 				DiffSuppressFunc: func(k, old, new string, d *schema.ResourceData) bool {
 					return d.Get("enable_auto_scaling").(bool)
 				},
@@ -196,9 +197,7 @@ func resourceStorageBlockNamespaceRead(ctx context.Context, d *schema.ResourceDa
 		setValue("location", ns.Metadata.Location.Name, d, &diags)
 	}
 	setValue("location_name", ns.Metadata.Location.Name, d, &diags)
-	if ns.Metadata.Capacity.RequestedGB != nil {
-		setValue("capacity", *ns.Metadata.Capacity.RequestedGB, d, &diags)
-	}
+	setStorageCapacity(ns.Metadata.Capacity, d, &diags)
 	setValue("total_capacity_gb", ns.Metadata.Capacity.TotalGB, d, &diags)
 	setValue("auto_scaling", ns.Metadata.Capacity.AutoScaling, d, &diags)
 	setCredentialValue("endpoints", ns.Credentials.Endpoints, d, &diags)

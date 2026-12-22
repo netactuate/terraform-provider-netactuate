@@ -19,12 +19,13 @@ func resourceNKEClusterPrivateNetworkCreate(ctx context.Context, d *schema.Resou
 		return drop2Error(err)
 	}
 	d.SetId(strconv.Itoa(id))
-	if err := drop2Wait(ctx, d.Timeout(schema.TimeoutCreate), func() (bool, error) {
+	if err := drop2Wait(ctx, d.Timeout(schema.TimeoutCreate), "NKE private network", strconv.Itoa(id), func() (bool, string, string, error) {
 		r, err := c.GetNKEPrivateNetwork(id)
 		if err != nil {
-			return false, err
+			return false, "", "", err
 		}
-		return r.State == "applied" || r.State == "roll_required", nil
+		return r.State == "applied" || r.State == "roll_required", r.State, "", nil
+
 	}); err != nil {
 		return drop2Error(err)
 	}

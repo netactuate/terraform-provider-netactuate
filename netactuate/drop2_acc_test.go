@@ -235,9 +235,9 @@ func drop2AccRun(t *testing.T, kind string, oob, named bool) {
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
-		err := drop2Wait(ctx, 10*time.Minute, func() (bool, error) {
+		err := drop2Wait(ctx, 10*time.Minute, "inventory", name, func() (bool, string, string, error) {
 			after, err := drop2AccInventory(c.V3, name)
-			return reflect.DeepEqual(before, after), err
+			return reflect.DeepEqual(before, after), "", "", err
 		})
 		if err != nil {
 			t.Errorf("inventory did not return to its pre-test contents: %v", err)
@@ -283,12 +283,12 @@ func drop2AccRun(t *testing.T, kind string, oob, named bool) {
 			// the customer entry is applied, so wait for them instead of reading once.
 			platform := false
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-			err := drop2Wait(ctx, 5*time.Minute, func() (bool, error) {
+			err := drop2Wait(ctx, 5*time.Minute, "NKE API allow list", strconv.Itoa(clusterID), func() (bool, string, string, error) {
 				rows, err := c.V3.ListNKEAPIAllowList(clusterID)
 				for _, r := range rows {
 					platform = platform || r.IsPlatform
 				}
-				return platform, err
+				return platform, "", "", err
 			})
 			cancel()
 			if !platform {
@@ -338,12 +338,12 @@ func drop2AccRun(t *testing.T, kind string, oob, named bool) {
 				if err := c.V3.DeleteNKECluster(clusterID); err != nil {
 					t.Fatal(err)
 				}
-				err := drop2Wait(context.Background(), 30*time.Minute, func() (bool, error) {
+				err := drop2Wait(context.Background(), 30*time.Minute, "NKE cluster", strconv.Itoa(clusterID), func() (bool, string, string, error) {
 					_, err := c.V3.GetNKECluster(clusterID)
 					if gona.IsV3NotFound(err) {
-						return true, nil
+						return true, "", "", nil
 					}
-					return false, err
+					return false, "", "", err
 				})
 				if err != nil {
 					t.Fatal(err)

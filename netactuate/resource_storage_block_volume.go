@@ -14,6 +14,7 @@ import (
 
 func resourceStorageBlockVolume() *schema.Resource {
 	return &schema.Resource{
+		CustomizeDiff: storageCapacityCustomizeDiff,
 		CreateContext: resourceStorageBlockVolumeCreate,
 		ReadContext:   resourceStorageBlockVolumeRead,
 		UpdateContext: resourceStorageBlockVolumeUpdate,
@@ -51,7 +52,7 @@ func resourceStorageBlockVolume() *schema.Resource {
 				Type:        schema.TypeInt,
 				Optional:    true,
 				Computed:    true,
-				Description: "Storage capacity in GB (1-1000)",
+				Description: "Storage capacity in GB (1-1000). Capacity can be increased but cannot be reduced.",
 			},
 			// Computed
 			"block_volume_id": {
@@ -185,9 +186,7 @@ func resourceStorageBlockVolumeRead(ctx context.Context, d *schema.ResourceData,
 		setValue("location", vol.Metadata.Location.Name, d, &diags)
 	}
 	setValue("location_name", vol.Metadata.Location.Name, d, &diags)
-	if vol.Metadata.Capacity.RequestedGB != nil {
-		setValue("capacity", *vol.Metadata.Capacity.RequestedGB, d, &diags)
-	}
+	setStorageCapacity(vol.Metadata.Capacity, d, &diags)
 	setValue("total_capacity_gb", vol.Metadata.Capacity.TotalGB, d, &diags)
 	setCredentialValue("endpoints", vol.Credentials.Endpoints, d, &diags)
 	setValue("storage_pool", vol.Credentials.Pool, d, &diags)

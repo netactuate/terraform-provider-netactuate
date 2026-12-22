@@ -88,25 +88,36 @@ func drop2ReadError(d *schema.ResourceData, err error) diag.Diagnostics {
 	}
 	return drop2Error(err)
 }
-func drop2Wait(ctx context.Context, timeout time.Duration, check func() (bool, error)) error {
+
+var drop2PollInterval = 2 * time.Second
+
+func drop2Wait(ctx context.Context, timeout time.Duration, resource, id string, check func() (bool, string, string, error)) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	var state, message string
+	waitError := func() error {
+		return fmt.Errorf("waiting for %s %s: last state %q, last message %q: %w", resource, id, state, message, ctx.Err())
+	}
 	for {
-		if err := ctx.Err(); err != nil {
-			return err
+		if ctx.Err() != nil {
+			return waitError()
 		}
-		done, err := check()
+		done, nextState, nextMessage, err := check()
+		state, message = nextState, nextMessage
 		if err != nil {
 			return err
 		}
 		if done {
 			return nil
 		}
-		timer := time.NewTimer(2 * time.Second)
+		if ctx.Err() != nil {
+			return waitError()
+		}
+		timer := time.NewTimer(drop2PollInterval)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return ctx.Err()
+			return waitError()
 		case <-timer.C:
 		}
 	}

@@ -137,17 +137,7 @@ func resourceRouterVRFSNATRule() *schema.Resource {
 			if err := checkRouterNATPorts(diff); err != nil {
 				return err
 			}
-			protocol := diff.Get("protocol").(string)
-			_, hasMatchPortStart := diff.GetOk("match_port_start")
-			_, hasMatchPortEnd := diff.GetOk("match_port_end")
-			_, hasTranslationPortStart := diff.GetOk("translation_port_start")
-			_, hasTranslationPortEnd := diff.GetOk("translation_port_end")
 
-			if protocol == "TCP" && (hasMatchPortStart || hasMatchPortEnd) {
-				if !hasTranslationPortStart || !hasTranslationPortEnd {
-					return fmt.Errorf("translation_port_start and translation_port_end are required when protocol is TCP and match_port_start or match_port_end is set")
-				}
-			}
 			return nil
 		},
 	}

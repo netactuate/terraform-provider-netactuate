@@ -31,6 +31,7 @@ resource "netactuate_nke_worker_node" "example" {
 
 - `label` (String) Worker node label.
 - `tag_ids` (Set of Number) Tag IDs to apply to the worker node.
+- `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))
 
 ### Read-Only
 
@@ -45,6 +46,13 @@ resource "netactuate_nke_worker_node" "example" {
 - `package_id` (Number) Worker node package ID.
 - `package_name` (String) Worker node package name.
 - `status_ready` (Boolean) Whether the worker node is ready.
+
+<a id="nestedblock--timeouts"></a>
+### Nested Schema for `timeouts`
+
+Optional:
+
+- `delete` (String) Default: `20 minutes`.
 
 ## Import
 

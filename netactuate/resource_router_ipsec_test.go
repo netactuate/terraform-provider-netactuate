@@ -381,7 +381,7 @@ func TestRouterIPSecCreateAndUpdateSendConfiguredDeadPeerDetection(t *testing.T)
 			clients := &ProviderClients{V3: gona.NewV3Client("test-key", srv.URL)}
 
 			raw := routerIPSecConfig(tc.routerID, map[string]interface{}{
-				"ike_dead_peer_detection_action": "hold", "ike_dead_peer_detection_interval": 15, "ike_dead_peer_detection_timeout": 45,
+				"ike_dead_peer_detection_action": "restart", "ike_dead_peer_detection_interval": 15, "ike_dead_peer_detection_timeout": 45,
 			})
 			var prior map[string]string
 			if !tc.create {
@@ -395,7 +395,7 @@ func TestRouterIPSecCreateAndUpdateSendConfiguredDeadPeerDetection(t *testing.T)
 				go resourceRouterIPSecUpdate(context.Background(), d, clients)
 			}
 
-			want := `"deadPeerDetection":{"action":"hold","interval":15,"timeout":45}`
+			want := `"deadPeerDetection":{"action":"restart","interval":15,"timeout":45}`
 			if body := waitIPSecPut(t, put); !strings.Contains(body, want) {
 				t.Fatalf("PUT body = %s, want it to contain %s", body, want)
 			}
