@@ -4,7 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"strconv"
+	"strings"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/customdiff"
@@ -19,6 +20,7 @@ func resourceNKEDNSAddon() *schema.Resource {
 		ReadContext:   resourceNKEDNSAddonRead,
 		UpdateContext: resourceNKEDNSAddonUpdate,
 		DeleteContext: resourceNKEDNSAddonDelete,
+		Timeouts:      &schema.ResourceTimeout{Create: schema.DefaultTimeout(10 * time.Minute), Update: schema.DefaultTimeout(10 * time.Minute), Delete: schema.DefaultTimeout(10 * time.Minute)},
 		Importer: &schema.ResourceImporter{
 			StateContext: resourceNKEDNSAddonImport,
 		},
@@ -105,11 +107,16 @@ func resourceNKEDNSAddonCreate(ctx context.Context, d *schema.ResourceData, m in
 		req.Channel = v.(string)
 	}
 
-	if _, err := c.CreateClusterAddon(clusterID, req); err != nil {
+	ctx, cancel := context.WithTimeout(ctx, d.Timeout(schema.TimeoutCreate))
+	defer cancel()
+	if err := nkeCreateAddon(ctx, c, clusterID, req, d.Timeout(schema.TimeoutCreate)); err != nil {
 		return diag.FromErr(err)
 	}
 
 	d.SetId(nkeAddonStateID(clusterID, nkeDNSAddonType))
+	if err := nkeWaitDNSAddon(ctx, d, c, schema.TimeoutCreate); err != nil {
+		return diag.FromErr(err)
+	}
 	return resourceNKEDNSAddonRead(ctx, d, m)
 }
 
@@ -143,21 +150,23 @@ func resourceNKEDNSAddonRead(ctx context.Context, d *schema.ResourceData, m inte
 	desiredZone := d.Get("zone").(string)
 	var matched *gona.NKEDNSAddonZone
 	for i := range addon.Config.Zones {
-		if addon.Config.Zones[i].Zone == desiredZone || desiredZone == "" {
+		if nkeDNSZoneEqual(addon.Config.Zones[i].Zone, desiredZone) {
 			matched = &addon.Config.Zones[i]
 			break
 		}
 	}
-	if matched == nil {
-		return append(diags, diag.Diagnostic{
-			Severity: diag.Error,
-			Summary:  "NKE DNS addon zone not found in read response",
-			Detail:   "The addon read response did not include zone " + strconv.Quote(desiredZone) + " in config.zones.",
-		})
+	if matched == nil && len(addon.Config.Zones) > 0 {
+		matched = &addon.Config.Zones[0]
 	}
-
+	if matched == nil {
+		matched = &gona.NKEDNSAddonZone{}
+	}
+	zone := matched.Zone
+	if zone != "" && nkeDNSZoneEqual(zone, desiredZone) {
+		zone = desiredZone
+	}
 	setValue("dns_zone_id", matched.DNSZoneID, d, &diags)
-	setValue("zone", matched.Zone, d, &diags)
+	setValue("zone", zone, d, &diags)
 	setValue("mode", matched.Mode, d, &diags)
 	return diags
 }
@@ -166,38 +175,40 @@ func resourceNKEDNSAddonUpdate(ctx context.Context, d *schema.ResourceData, m in
 	c := m.(*ProviderClients).V3
 	clusterID := d.Get("cluster_id").(int)
 
-	req := &gona.UpdateNKEAddonRequest{
-		Config: gona.NKEDNSAddonWriteConfig{
-			Zone: d.Get("zone").(string),
-			Mode: d.Get("mode").(string),
-		},
+	req := &gona.UpdateNKEAddonRequest{}
+	if d.HasChange("zone") || d.HasChange("mode") {
+		req.Config = gona.NKEDNSAddonWriteConfig{Zone: d.Get("zone").(string), Mode: d.Get("mode").(string)}
 	}
-	if v, ok := d.GetOk("version"); ok {
-		req.Version = v.(string)
+	if d.HasChange("version") {
+		req.Version = d.Get("version").(string)
 	}
-	if v, ok := d.GetOk("channel"); ok {
-		req.Channel = v.(string)
+	if d.HasChange("channel") {
+		req.Channel = d.Get("channel").(string)
 	}
 
 	if _, err := c.UpdateClusterAddon(clusterID, nkeDNSAddonType, req); err != nil {
+		d.Partial(true)
 		return diag.FromErr(err)
 	}
 
-	return resourceNKEDNSAddonRead(ctx, d, m)
+	if err := nkeWaitDNSAddon(ctx, d, c, schema.TimeoutUpdate); err != nil {
+		d.Partial(true)
+		return diag.FromErr(err)
+	}
+	diags := resourceNKEDNSAddonRead(ctx, d, m)
+	if diags.HasError() {
+		d.Partial(true)
+	}
+	return diags
 }
 
 func resourceNKEDNSAddonDelete(ctx context.Context, d *schema.ResourceData, m interface{}) diag.Diagnostics {
 	c := m.(*ProviderClients).V3
 	clusterID := d.Get("cluster_id").(int)
 
-	if err := c.DeleteClusterAddon(clusterID, nkeDNSAddonType); err != nil {
-		if gona.IsV3NotFound(err) {
-			d.SetId("")
-			return nil
-		}
+	if err := nkeDeleteAddon(ctx, d, c, clusterID, nkeDNSAddonType); err != nil {
 		return diag.FromErr(err)
 	}
-
 	d.SetId("")
 	return nil
 }
@@ -212,4 +223,25 @@ func resourceNKEDNSAddonImport(ctx context.Context, d *schema.ResourceData, m in
 	d.Set("cluster_id", clusterID)
 
 	return []*schema.ResourceData{d}, nil
+}
+
+func nkeDNSZoneEqual(a, b string) bool {
+	return strings.EqualFold(strings.TrimSuffix(a, "."), strings.TrimSuffix(b, "."))
+}
+
+func nkeWaitDNSAddon(ctx context.Context, d *schema.ResourceData, c *gona.V3Client, timeout string) error {
+	clusterID := d.Get("cluster_id").(int)
+	zone, mode := d.Get("zone").(string), d.Get("mode").(string)
+	return drop2Wait(ctx, d.Timeout(timeout), "NKE DNS addon", nkeAddonStateID(clusterID, nkeDNSAddonType), func() (bool, string, string, error) {
+		addon, err := c.GetClusterAddon(clusterID, nkeDNSAddonType)
+		if err != nil {
+			return false, "", err.Error(), nil
+		}
+		for _, z := range addon.Config.Zones {
+			if nkeDNSZoneEqual(z.Zone, zone) && (!inConfig(d, "mode") || z.Mode == mode) {
+				return true, addon.State, addon.FailureReason, nil
+			}
+		}
+		return false, addon.State, fmt.Sprintf("zone %q mode %q not yet reported: %s", zone, mode, addon.FailureReason), nil
+	})
 }

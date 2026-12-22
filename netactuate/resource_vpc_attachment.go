@@ -28,21 +28,21 @@ func drop2AttachmentIDs(d *schema.ResourceData) (int, int, error) {
 	return v, a, err
 }
 func drop2WaitAttachment(ctx context.Context, d *schema.ResourceData, c *gona.V3Client, v, a int, timeout string, deleted bool) error {
-	return drop2Wait(ctx, d.Timeout(timeout), func() (bool, error) {
+	return drop2Wait(ctx, d.Timeout(timeout), "VPC attachment", fmt.Sprintf("%d/%d", v, a), func() (bool, string, string, error) {
 		r, err := c.GetVPCAttachment(v, a)
 		if deleted && gona.IsV3NotFound(err) {
-			return true, nil
+			return true, "", "", nil
 		}
 		if err != nil {
-			return false, err
+			return false, "", "", err
 		}
 		if deleted {
-			return false, nil
+			return false, r.State, r.StateMessage, nil
 		}
 		if r.State == "failed" {
-			return false, fmt.Errorf("attachment failed: %s", r.StateMessage)
+			return false, r.State, r.StateMessage, fmt.Errorf("attachment failed: %s", r.StateMessage)
 		}
-		return r.State == "ready", nil
+		return r.State == "ready", r.State, r.StateMessage, nil
 	})
 }
 func resourceVPCAttachmentCreate(ctx context.Context, d *schema.ResourceData, m interface{}) diag.Diagnostics {

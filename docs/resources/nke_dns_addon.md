@@ -31,6 +31,7 @@ resource "netactuate_nke_dns_addon" "example" {
 
 - `channel` (String) Addon channel
 - `mode` (String) DNS addon mode
+- `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))
 - `version` (String) Addon version
 
 ### Read-Only
@@ -41,6 +42,15 @@ resource "netactuate_nke_dns_addon" "example" {
 - `installed_on` (String) Addon installation timestamp
 - `state` (String) Addon state
 - `update_available` (Boolean) Whether an addon update is available
+
+<a id="nestedblock--timeouts"></a>
+### Nested Schema for `timeouts`
+
+Optional:
+
+- `create` (String) Default: `10 minutes`.
+- `update` (String) Default: `10 minutes`.
+- `delete` (String) Default: `10 minutes`.
 
 ## Import
 

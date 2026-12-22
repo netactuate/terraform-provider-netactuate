@@ -234,21 +234,21 @@ func drop3WaitSubnet(ctx context.Context, d *schema.ResourceData, c *gona.V3Clie
 	if deleted {
 		timeout = schema.TimeoutDelete
 	}
-	return drop2Wait(ctx, d.Timeout(timeout), func() (bool, error) {
+	return drop2Wait(ctx, d.Timeout(timeout), "VPC subnet", fmt.Sprintf("%d/%d", v, id), func() (bool, string, string, error) {
 		r, e := c.GetVPCSubnet(v, id)
 		if deleted && gona.IsV3NotFound(e) {
-			return true, nil
+			return true, "", "", nil
 		}
 		if e != nil {
-			return false, e
+			return false, "", "", e
 		}
 		if deleted {
-			return r.DeletedOn != "", nil
+			return r.DeletedOn != "", r.State, r.StateMessage, nil
 		}
 		if r.State == "failed" {
-			return false, fmt.Errorf("%s", r.StateMessage)
+			return false, r.State, r.StateMessage, fmt.Errorf("%s", r.StateMessage)
 		}
-		return r.State == "ready" || r.ReadyOn != "" || r.State == "", nil
+		return r.State == "ready" || r.ReadyOn != "" || r.State == "", r.State, r.StateMessage, nil
 	})
 }
 func drop3SubnetCreate(ctx context.Context, d *schema.ResourceData, m interface{}) diag.Diagnostics {
@@ -319,14 +319,14 @@ func drop3ServerCreate(ctx context.Context, d *schema.ResourceData, m interface{
 	// vapi3 refuses attachments until vpc.readyOn is set, which can trail the VPC reading Running
 	// (status follows the gateway instance). Retry that one refusal until the create timeout.
 	var e error
-	w := drop2Wait(ctx, d.Timeout(schema.TimeoutCreate), func() (bool, error) {
+	w := drop2Wait(ctx, d.Timeout(schema.TimeoutCreate), "VPC server attachment", fmt.Sprintf("%d/%d", v, id), func() (bool, string, string, error) {
 		_, e = c.AttachVPCServer(v, req)
 		if e != nil && drop3VPCNotReady(e) {
-			return false, nil
+			return false, "pending", e.Error(), nil
 		}
-		return true, nil
+		return true, "attached", "", nil
 	})
-	if e == nil && w != nil {
+	if w != nil {
 		e = w
 	}
 	if e != nil {
@@ -365,7 +365,7 @@ func drop3ServerDelete(ctx context.Context, d *schema.ResourceData, m interface{
 	return drop3DeleteResult(d, m.(*ProviderClients).V3.DetachVPCServer(v, id))
 }
 
-// protocolCaseInsensitive keeps a configured "tcp" from replacing a rule the API reads back as "TCP" (LD-241).
+// protocolCaseInsensitive keeps a configured "tcp" from replacing a rule the API reads back as "TCP".
 func protocolCaseInsensitive(_, old, new string, _ *schema.ResourceData) bool {
 	return strings.EqualFold(old, new)
 }

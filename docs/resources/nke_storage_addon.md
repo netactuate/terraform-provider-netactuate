@@ -34,7 +34,7 @@ resource "netactuate_nke_storage_addon" "example" {
 - `make_default` (Boolean) Make this the default storage class
 - `pool_label` (String) Storage pool label
 - `reclaim_policy` (String) Kubernetes reclaim policy
-- `storage_class_name` (String) Kubernetes storage class name
+- `storage_class_name` (String) Kubernetes storage class name. Changing it replaces the add-on; volumes in the old class are not moved.
 - `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))
 - `version` (String) Addon version
 
@@ -53,7 +53,8 @@ resource "netactuate_nke_storage_addon" "example" {
 
 Optional:
 
-- `create` (String)
+- `create` (String) Default: `20 minutes`.
+- `delete` (String) Default: `20 minutes`.
 
 ## Import
 

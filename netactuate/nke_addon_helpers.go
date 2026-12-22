@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/netactuate/gona/gona"
@@ -112,4 +113,42 @@ func kubernetesVersionParts(v string) []int {
 		parts = append(parts, n)
 	}
 	return parts
+}
+
+func nkeCreateAddon(ctx context.Context, c *gona.V3Client, clusterID int, req *gona.CreateNKEAddonRequest, timeout time.Duration) error {
+	return drop2Wait(ctx, timeout, "NKE addon create", nkeAddonStateID(clusterID, req.AddonType), func() (bool, string, string, error) {
+		_, err := c.CreateClusterAddon(clusterID, req)
+		if err != nil && strings.Contains(err.Error(), "still being removed") {
+			return false, "removing", err.Error(), nil
+		}
+		return err == nil, "", "", err
+	})
+}
+
+func nkeDeleteAddon(ctx context.Context, d *schema.ResourceData, c *gona.V3Client, clusterID int, addonType string) error {
+	ctx, cancel := context.WithTimeout(ctx, d.Timeout(schema.TimeoutDelete))
+	defer cancel()
+	_, err := c.GetClusterAddon(clusterID, addonType)
+	if gona.IsV3NotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := c.DeleteClusterAddon(clusterID, addonType); err != nil {
+		if gona.IsV3NotFound(err) {
+			return nil
+		}
+		return err
+	}
+	return drop2Wait(ctx, d.Timeout(schema.TimeoutDelete), "NKE addon delete", nkeAddonStateID(clusterID, addonType), func() (bool, string, string, error) {
+		addon, err := c.GetClusterAddon(clusterID, addonType)
+		if gona.IsV3NotFound(err) {
+			return true, "deleted", "", nil
+		}
+		if err != nil {
+			return false, "", err.Error(), nil
+		}
+		return false, addon.State, addon.FailureReason, nil
+	})
 }
