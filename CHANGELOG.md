@@ -27,5 +27,6 @@
 
 ### ENHANCEMENTS
 
+- Add `stable_private_ip` to NKE node pools and their listing data source. Pools in a VPC cluster can keep node private IP addresses across node replacement; changing the setting replaces the pool.
 - Support aligned pod CIDRs from /16 to /22 and service CIDRs from /16 to /24 within RFC1918 or CGNAT, cluster network and egress modes, node limits, and worker public and private NIC information.
 - Deprecate cluster do_autoscaling in favor of node pool autoscaling. Honor cluster create timeouts in client waits.

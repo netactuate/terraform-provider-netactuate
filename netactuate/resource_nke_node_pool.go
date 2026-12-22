@@ -61,6 +61,7 @@ func resourceNKENodePool() *schema.Resource {
 				"minimum_nodes": {Type: schema.TypeInt, Optional: true, Computed: true, ValidateDiagFunc: validation.ToDiagFunc(validation.IntBetween(0, 64)), Description: "Minimum worker count, including zero."},
 				"maximum_nodes": {Type: schema.TypeInt, Optional: true, Computed: true, ValidateDiagFunc: validation.ToDiagFunc(validation.IntBetween(1, 64)), Description: "Maximum worker count. Omit for no upper limit."},
 			}}},
+			"stable_private_ip":  {Type: schema.TypeBool, Optional: true, Computed: true, ForceNew: true, Description: "Keep each node's private IP address when the node is replaced. Only for pools in a VPC cluster. Changing it replaces the pool."},
 			"desired_nodes":      {Type: schema.TypeInt, Optional: true, Computed: true, ValidateDiagFunc: validation.ToDiagFunc(validation.IntBetween(0, 1000)), Description: "Desired managed worker count. Writes use the pool size endpoint."},
 			"total_worker_nodes": {Type: schema.TypeInt, Computed: true, Description: "Total pool workers."},
 			"ready_worker_nodes": {Type: schema.TypeInt, Computed: true, Description: "Ready pool workers."},
@@ -73,6 +74,10 @@ func expandNKENodePool(d *schema.ResourceData) *gona.CreateNKENodePoolRequest {
 	if v, ok := d.GetOk("package_id"); ok {
 		x := v.(int)
 		r.PackageID = &x
+	}
+	if inConfig(d, "stable_private_ip") {
+		value := d.Get("stable_private_ip").(bool)
+		r.StablePrivateIP = &value
 	}
 	r.Labels = map[string]string{}
 	for k, v := range d.Get("labels").(map[string]interface{}) {
@@ -216,7 +221,7 @@ func flattenNKENodePool(p *gona.NKENodePool) map[string]interface{} {
 	for _, t := range p.Taints {
 		taints = append(taints, map[string]interface{}{"key": t.Key, "value": t.Value, "effect": t.Effect})
 	}
-	out := map[string]interface{}{"name": p.Name, "type": p.Mode, "labels": p.Labels, "taints": taints, "autoscaling": []interface{}{map[string]interface{}{"enabled": p.AutoscalingEnabled == 1, "minimum_nodes": p.MinimumNodes, "maximum_nodes": maximum}}, "total_worker_nodes": p.Nodes.Total, "ready_worker_nodes": p.Nodes.Ready}
+	out := map[string]interface{}{"stable_private_ip": p.StablePrivateIP, "name": p.Name, "type": p.Mode, "labels": p.Labels, "taints": taints, "autoscaling": []interface{}{map[string]interface{}{"enabled": p.AutoscalingEnabled == 1, "minimum_nodes": p.MinimumNodes, "maximum_nodes": maximum}}, "total_worker_nodes": p.Nodes.Total, "ready_worker_nodes": p.Nodes.Ready}
 	if p.PackageID != nil {
 		out["package_id"] = *p.PackageID
 	}
