@@ -176,6 +176,7 @@ func resourceStorageBlockVolumeRead(ctx context.Context, d *schema.ResourceData,
 
 	var diags diag.Diagnostics
 
+	firstRead := d.Get("block_volume_id").(int) == 0
 	setValue("block_volume_id", id, d, &diags)
 	setValue("label", vol.Metadata.Label, d, &diags)
 	setValue("ready", vol.Metadata.Ready, d, &diags)
@@ -189,12 +190,16 @@ func resourceStorageBlockVolumeRead(ctx context.Context, d *schema.ResourceData,
 	setStorageCapacity(vol.Metadata.Capacity, d, &diags)
 	setValue("total_capacity_gb", vol.Metadata.Capacity.TotalGB, d, &diags)
 	setCredentialValue("endpoints", vol.Credentials.Endpoints, d, &diags)
-	setValue("storage_pool", vol.Credentials.Pool, d, &diags)
-	setValue("storage_namespace", vol.Credentials.Namespace, d, &diags)
-	setValue("storage_cluster_id", vol.Credentials.ClusterID, d, &diags)
+	setCredentialValue("storage_pool", vol.Credentials.Pool, d, &diags)
+	setCredentialValue("storage_namespace", vol.Credentials.Namespace, d, &diags)
+	setCredentialValue("storage_cluster_id", vol.Credentials.ClusterID, d, &diags)
 	setCredentialValue("image_name", vol.Credentials.ImageName, d, &diags)
 	setCredentialValue("user_key", vol.Credentials.UserKey, d, &diags)
 	setCredentialValue("secret_key", vol.Credentials.SecretKey, d, &diags)
+	if firstRead {
+		// The platform returns no cluster ID for a volume, so an empty one is not reported.
+		warnMissingCredentials(d, &diags, "storage.block.manage", "secret_key", "user_key")
+	}
 
 	return diags
 }

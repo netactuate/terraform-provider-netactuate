@@ -188,6 +188,7 @@ func resourceStorageBlockNamespaceRead(ctx context.Context, d *schema.ResourceDa
 
 	var diags diag.Diagnostics
 
+	firstRead := d.Get("block_namespace_id").(int) == 0
 	setValue("block_namespace_id", id, d, &diags)
 	setValue("label", ns.Metadata.Label, d, &diags)
 	setValue("ready", ns.Metadata.Ready, d, &diags)
@@ -201,11 +202,14 @@ func resourceStorageBlockNamespaceRead(ctx context.Context, d *schema.ResourceDa
 	setValue("total_capacity_gb", ns.Metadata.Capacity.TotalGB, d, &diags)
 	setValue("auto_scaling", ns.Metadata.Capacity.AutoScaling, d, &diags)
 	setCredentialValue("endpoints", ns.Credentials.Endpoints, d, &diags)
-	setValue("storage_pool", ns.Credentials.Pool, d, &diags)
-	setValue("storage_namespace", ns.Credentials.Namespace, d, &diags)
-	setValue("storage_cluster_id", ns.Credentials.ClusterID, d, &diags)
+	setCredentialValue("storage_pool", ns.Credentials.Pool, d, &diags)
+	setCredentialValue("storage_namespace", ns.Credentials.Namespace, d, &diags)
+	setCredentialValue("storage_cluster_id", ns.Credentials.ClusterID, d, &diags)
 	setCredentialValue("user_key", ns.Credentials.UserKey, d, &diags)
 	setCredentialValue("secret_key", ns.Credentials.SecretKey, d, &diags)
+	if firstRead {
+		warnMissingCredentials(d, &diags, "storage.block.manage", "secret_key", "storage_cluster_id", "user_key")
+	}
 
 	return diags
 }

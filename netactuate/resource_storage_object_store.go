@@ -181,6 +181,7 @@ func resourceStorageObjectStoreRead(ctx context.Context, d *schema.ResourceData,
 
 	var diags diag.Diagnostics
 
+	firstRead := d.Get("object_store_id").(int) == 0
 	setValue("object_store_id", id, d, &diags)
 	setValue("label", store.Metadata.Label, d, &diags)
 	setValue("ready", store.Metadata.Ready, d, &diags)
@@ -197,6 +198,10 @@ func resourceStorageObjectStoreRead(ctx context.Context, d *schema.ResourceData,
 	setCredentialValue("access_key", store.Credentials.AccessKey, d, &diags)
 	setCredentialValue("secret_key", store.Credentials.SecretKey, d, &diags)
 	setCredentialValue("user_key", store.Credentials.UserKey, d, &diags)
+	if firstRead {
+		// The platform returns no user key here, so an empty one is not reported.
+		warnMissingCredentials(d, &diags, "storage.bucket.manage", "access_key", "secret_key")
+	}
 
 	return diags
 }
