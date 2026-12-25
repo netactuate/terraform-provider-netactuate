@@ -4,6 +4,8 @@
 
 ### BUG FIXES
 
+- The block namespace and block volume resources keep `storage_cluster_id`, `storage_pool` and `storage_namespace` in state when the API leaves them out, as it does with the storage cluster ID for a token that may only read storage. Before, a refresh with such a token emptied the value and changed everything built from it.
+- The block volume, bucket, object store and block namespace resources warn on create, import or first read when the API returns no keys, and name the permission the token needs.
 - `netactuate_nke_dns_addon` reads the zone, mode and zone ID the API reports, and waits for zone and mode changes and for removal.
 - `netactuate_nke_storage_addon` sends an explicit `make_default = false`, sends only changed settings on update, reads `capacity` from the block namespace, and waits for removal. Changing `storage_class_name` replaces the add-on; volumes in the old class are not moved.
 - `netactuate_nke_cluster` waits for a version upgrade to become active before the update finishes.
